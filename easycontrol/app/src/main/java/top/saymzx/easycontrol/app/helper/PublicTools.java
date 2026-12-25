@@ -1,9 +1,12 @@
 package top.saymzx.easycontrol.app.helper;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.DisplayMetrics;
@@ -128,10 +131,13 @@ public class PublicTools {
         }
     }
 
-    // 日志：同时写系统 logcat 与应用外部文件目录的日志文件，
-    // 文件路径为 getExternalFilesDir()/easycontrol.log，可经 ADB 读取，
-    // 不提供应用内导出界面。文件超过 1MB 时截断保留后半部分。
+    // 日志：同时写系统 logcat 与公共下载目录的 easycontrol.log，
+    // 用户在文件管理器「下载」中直接可见，也可经 ADB 读取，
+    // 不提供应用内导出界面。Android 10 及以上经 MediaStore 写入，
+    // 失败时回退应用外部文件目录。文件超过 1MB 时截断保留后半部分。
     private static final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
+    private static Uri logFileUri = null;
+    private static long logBytesWritten = 0;
 
     public static void logToast(String type, String msg, boolean showToast) {
         Log.e("Easycontrol_" + type, msg);
@@ -140,13 +146,57 @@ public class PublicTools {
             AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + msg, Toast.LENGTH_SHORT).show());
     }
 
+    private static Uri resolveLogFileUri(Context context) {
+        if (logFileUri != null) return logFileUri;
+        android.content.ContentResolver resolver = context.getContentResolver();
+        String[] projection = {MediaStore.Downloads._ID};
+        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND "
+                + MediaStore.Downloads.RELATIVE_PATH + "=?";
+        String[] args = {"easycontrol.log", Environment.DIRECTORY_DOWNLOADS + "/"};
+        try (android.database.Cursor cursor = resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                logFileUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        String.valueOf(cursor.getLong(0)));
+                return logFileUri;
+            }
+        } catch (Exception ignored) {
+        }
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, "easycontrol.log");
+        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        logFileUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        return logFileUri;
+    }
+
     private static void writeLogFile(String type, String msg) {
         if (AppData.applicationContext == null) return;
-        // 单条日志截断，避免服务端 shell 输出等大文本撑爆日志文件
         String text = msg.length() > 2000 ? msg.substring(0, 2000) + "...(truncated)" : msg;
         logExecutor.execute(() -> {
+            String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",
+                    java.util.Locale.US).format(new java.util.Date())
+                    + " [" + type + "] " + text + "\n";
+            byte[] bytes = line.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try {
-                File dir = AppData.applicationContext.getExternalFilesDir(null);
+                Context context = AppData.applicationContext;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Uri uri = resolveLogFileUri(context);
+                    if (uri != null) {
+                        // 超过 1MB 时清空重写，避免无限增长
+                        String mode = logBytesWritten > 1024 * 1024 ? "wt" : "wa";
+                        if ("wt".equals(mode)) logBytesWritten = 0;
+                        try (java.io.OutputStream out =
+                                     context.getContentResolver().openOutputStream(uri, mode)) {
+                            if (out != null) {
+                                out.write(bytes);
+                                logBytesWritten += bytes.length;
+                                return;
+                            }
+                        }
+                    }
+                }
+                File dir = context.getExternalFilesDir(null);
                 if (dir == null) return;
                 File file = new File(dir, "easycontrol.log");
                 if (file.length() > 1024 * 1024) {
@@ -154,10 +204,7 @@ public class PublicTools {
                     java.nio.file.Files.write(file.toPath(),
                             java.util.Arrays.copyOfRange(all, all.length / 2, all.length));
                 }
-                String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",
-                        java.util.Locale.US).format(new java.util.Date())
-                        + " [" + type + "] " + text + "\n";
-                java.nio.file.Files.write(file.toPath(), line.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.nio.file.Files.write(file.toPath(), bytes,
                         java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             } catch (Exception ignored) {
             }

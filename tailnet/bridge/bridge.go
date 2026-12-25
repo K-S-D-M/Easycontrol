@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -52,6 +54,33 @@ func setState(s string) {
 	}
 }
 
+var authURLPattern = regexp.MustCompile(`https://login\.tailscale\.com/\S+`)
+
+// reportAuthURL 记录登录链接并回调 Java 侧（去重）。
+func reportAuthURL(url string) {
+	url = strings.TrimRight(url, ".,)")
+	mu.Lock()
+	changed := authURL != url
+	authURL = url
+	cb := callback
+	mu.Unlock()
+	if changed {
+		setState("waiting-login")
+		if cb != nil {
+			cb.OnAuthURL(url)
+		}
+	}
+}
+
+// captureLog 捕获 tsnet 内部日志：交互登录链接经 UserLogf 输出，
+// 在此解析并回调；其余日志经状态通道回传便于 ADB 日志排查。
+func captureLog(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	if url := authURLPattern.FindString(msg); url != "" {
+		reportAuthURL(url)
+	}
+}
+
 // Start 启动内嵌节点。stateDir 为节点状态目录（应用私有目录），
 // hostname 为节点名，authKey 为空时走交互登录（链接经 OnAuthURL 回调）。
 // 本函数阻塞至节点入网或超时，Java 侧应在后台线程调用。
@@ -65,6 +94,8 @@ func Start(stateDir, hostname, authKey string) error {
 		Dir:      stateDir,
 		Hostname: hostname,
 		AuthKey:  authKey,
+		UserLogf: captureLog,
+		Logf:     captureLog,
 	}
 	server = s
 	mu.Unlock()
@@ -83,27 +114,22 @@ func Start(stateDir, hostname, authKey string) error {
 }
 
 func pollAuthURL(ctx context.Context, s *tsnet.Server) {
-	lc, err := s.LocalClient()
-	if err != nil {
-		return
-	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(1 * time.Second):
 		}
-		st, err := lc.Status(ctx)
-		if err != nil || st.AuthURL == "" {
+		lc, err := s.LocalClient()
+		if err != nil {
 			continue
 		}
-		mu.Lock()
-		changed := authURL != st.AuthURL
-		authURL = st.AuthURL
-		cb := callback
-		mu.Unlock()
-		if changed && cb != nil {
-			cb.OnAuthURL(st.AuthURL)
+		st, err := lc.Status(ctx)
+		if err != nil {
+			continue
+		}
+		if st.AuthURL != "" {
+			reportAuthURL(st.AuthURL)
 		}
 	}
 }

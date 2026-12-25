@@ -49,7 +49,7 @@ public final class TunnelManager {
             Bridge.setCallback(new EventCallback() {
                 @Override
                 public void onAuthURL(String url) {
-                    PublicTools.logToast("tunnel", "需要交互登录，正在打开浏览器", true);
+                    PublicTools.logToast("tunnel", "需要交互登录，登录链接：" + url, true);
                     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     context.startActivity(intent);
