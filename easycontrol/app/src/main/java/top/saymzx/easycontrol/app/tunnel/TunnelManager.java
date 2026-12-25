@@ -8,7 +8,8 @@ import java.io.File;
 
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.helper.PublicTools;
-import top.saymzx.easycontrol.tailnet.Bridge;
+import top.saymzx.easycontrol.tailnet.bridge.Bridge;
+import top.saymzx.easycontrol.tailnet.bridge.EventCallback;
 
 /**
  * 内嵌组网隧道管理器：易控自身作为一个 Tailscale 节点入网（用户态，
@@ -45,7 +46,7 @@ public final class TunnelManager {
         starting = true;
         try {
             Context context = AppData.applicationContext;
-            Bridge.setCallback(new Bridge.EventCallback() {
+            Bridge.setCallback(new EventCallback() {
                 @Override
                 public void onAuthURL(String url) {
                     PublicTools.logToast("tunnel", "需要交互登录，正在打开浏览器", true);
