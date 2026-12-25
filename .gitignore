@@ -30,3 +30,5 @@ temp
 # gomobile 生成的桥接库，不入库，构建时由 tailnet/build-aar.sh 生成
 easycontrol/app/libs/tailnet.aar
 easycontrol/app/libs/tailnet-sources.jar
+
+build-output/

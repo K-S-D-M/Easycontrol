@@ -119,3 +119,11 @@
 - 构建 debug APK，装到备用机验证不崩溃、设置页可用；主力机无法远程安装，APK 交付用户安装。
 - 使用限时带标签 auth key 实测节点入网与经隧道连接被控端私网 ADB 端口（密钥由用户在后台生成，不入库）。
 - 前台服务保活与电池白名单引导（当前节点随应用进程运行）。
+
+### 2026-12-25 第一轮续
+
+- Go 依赖已下载完成（tailscale.com v1.106.8），桥接包本地 `go build` 通过。
+- 新增 CI 工作流 `.github/workflows/build-debug.yml`：gomobile 生成 AAR 后构建 debug APK 并上传产物。本地 gomobile bind 因算力受限耗时较长，构建以 CI 为准；本地已装 Go 1.25.5、NDK r27c、Android SDK 35。
+- CI 构建成功（运行 51775440871），debug APK 约 78MB（双 ABI 内嵌 Go 运行时），产物已下载至本地 `build-output/`（不入库）。
+- 备用机远程安装该 APK 时 ADB 通道挂起、随后设备离线，安装与启动验证未完成；下次先恢复备用机私网路由（Tailscale 开关关开一次）再重试，或直接交付用户在主力机安装验证。
+- 待办不变：auth key 实测入网与隧道连接、前台服务保活、APK 体积优化（可考虑只保留 arm64）。
