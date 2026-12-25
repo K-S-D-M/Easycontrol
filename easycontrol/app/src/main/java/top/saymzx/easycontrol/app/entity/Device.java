@@ -19,6 +19,8 @@ public class Device {
     public int maxVideoBit = 4;
     public boolean useH265 = true;
     public boolean connectOnStart = false;
+    // 经内嵌组网隧道连接（地址填被控端私网地址）
+    public boolean useTunnel = false;
     public boolean customResolutionOnConnect = false;
     public boolean wakeOnConnect = true;
     public boolean lightOffOnConnect = false;
@@ -80,6 +82,7 @@ public class Device {
         newDevice.maxVideoBit = maxVideoBit;
         newDevice.useH265 = useH265;
         newDevice.connectOnStart = connectOnStart;
+        newDevice.useTunnel = useTunnel;
         newDevice.customResolutionOnConnect = customResolutionOnConnect;
         newDevice.wakeOnConnect = wakeOnConnect;
         newDevice.lightOffOnConnect = lightOffOnConnect;

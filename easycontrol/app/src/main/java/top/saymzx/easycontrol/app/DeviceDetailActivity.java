@@ -120,6 +120,7 @@ public class DeviceDetailActivity extends AppCompatActivity {
         addOptionSpinnerCard(getString(R.string.device_max_video_bit), getString(R.string.device_max_video_bit_detail), maxVideoBitList, device.maxVideoBit, getString(R.string.dialog_custom_max_video_bit), MAX_VIDEO_BIT_MIN, MAX_VIDEO_BIT_MAX, () -> device.maxVideoBit, value -> device.maxVideoBit = value);
         activityDeviceDetailBinding.layoutOptionSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_h265), getString(R.string.device_use_h265_detail), device.useH265, isChecked -> device.useH265 = isChecked).getRoot());
         activityDeviceDetailBinding.layoutOptionSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_connect_on_start), getString(R.string.device_connect_on_start_detail), device.connectOnStart, isChecked -> device.connectOnStart = isChecked).getRoot());
+        activityDeviceDetailBinding.layoutOptionSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_tunnel), getString(R.string.device_use_tunnel_detail), device.useTunnel, isChecked -> device.useTunnel = isChecked).getRoot());
     }
 
     // 创建带「自定义」选项的列表卡片

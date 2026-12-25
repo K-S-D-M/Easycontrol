@@ -1,0 +1,127 @@
+package top.saymzx.easycontrol.app;
+
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.widget.ArrayAdapter;
+import android.widget.EditText;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import top.saymzx.easycontrol.app.databinding.ActivityGeneralSetBinding;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.tunnel.TunnelManager;
+
+/**
+ * 内嵌组网隧道设置：总开关、登录密钥、节点状态与连接超时。
+ * 启用后，勾选「经隧道连接」的设备将经应用内用户态节点连接被控端私网地址。
+ */
+public class TunnelSetActivity extends AppCompatActivity {
+    private ActivityGeneralSetBinding binding;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private android.widget.TextView statusView;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        ViewTools.setStatusAndNavBar(this);
+        ViewTools.setLocale(this);
+        binding = ActivityGeneralSetBinding.inflate(this.getLayoutInflater());
+        setContentView(binding.getRoot());
+        drawUi();
+        binding.backButton.setOnClickListener(v -> finish());
+    }
+
+    private void drawUi() {
+        // 隧道总开关
+        binding.setDisplay.addView(ViewTools.createSwitchCard(this,
+                getString(R.string.set_tunnel), getString(R.string.set_tunnel_detail),
+                AppData.setting.getTunnelEnabled(),
+                checked -> {
+                    AppData.setting.setTunnelEnabled(checked);
+                    if (!checked) TunnelManager.stop();
+                    refreshStatus();
+                }).getRoot());
+        // 登录密钥输入
+        binding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_tunnel_auth_key), this::editAuthKey).getRoot());
+        // 节点名输入
+        binding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_tunnel_hostname), this::editHostname).getRoot());
+        // 连接超时（秒），0 为自动：直连 15 秒、隧道 60 秒
+        List<String> timeoutList = new ArrayList<>();
+        timeoutList.add("0");
+        for (int i = 15; i <= 120; i += 15) timeoutList.add(String.valueOf(i));
+        ArrayAdapter<String> timeoutAdapter = new ArrayAdapter<>(this, R.layout.item_spinner_item, timeoutList);
+        binding.setDisplay.addView(ViewTools.createSpinnerCard(this,
+                getString(R.string.set_connect_timeout), getString(R.string.set_connect_timeout_detail),
+                String.valueOf(AppData.setting.getConnectTimeoutSec()), timeoutAdapter,
+                value -> AppData.setting.setConnectTimeoutSec(Integer.parseInt(value))).getRoot());
+        // 启动节点
+        binding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_tunnel_start), () -> {
+                    Toast.makeText(this, R.string.set_tunnel_starting, Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        try {
+                            TunnelManager.ensureStarted();
+                        } catch (Exception e) {
+                            handler.post(() -> Toast.makeText(this,
+                                    getString(R.string.set_tunnel_failed) + e.getMessage(),
+                                    Toast.LENGTH_LONG).show());
+                        }
+                        handler.post(this::refreshStatus);
+                    }).start();
+                }).getRoot());
+        // 节点状态
+        statusView = new android.widget.TextView(this);
+        statusView.setPadding(48, 32, 48, 32);
+        binding.setDisplay.addView(statusView);
+        refreshStatus();
+    }
+
+    private void refreshStatus() {
+        if (statusView != null)
+            statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatus();
+    }
+
+    private void editAuthKey() {
+        EditText edit = new EditText(this);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        edit.setText(AppData.setting.getTunnelAuthKey());
+        edit.setHint(R.string.set_tunnel_auth_key_hint);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.set_tunnel_auth_key)
+                .setView(edit)
+                .setPositiveButton(android.R.string.ok, (d, w) ->
+                        AppData.setting.setTunnelAuthKey(edit.getText().toString().trim()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void editHostname() {
+        EditText edit = new EditText(this);
+        edit.setText(AppData.setting.getTunnelHostname());
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.set_tunnel_hostname)
+                .setView(edit)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String value = edit.getText().toString().trim();
+                    if (!value.isEmpty()) AppData.setting.setTunnelHostname(value);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+}

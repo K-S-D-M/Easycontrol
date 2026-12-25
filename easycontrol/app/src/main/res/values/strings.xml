@@ -225,4 +225,17 @@
     <string name="locale_changed">语言已切换，是否立即重启应用以生效？</string>
     <string name="locale_restart">重启</string>
 
+    <string name="set_tunnel">内嵌组网隧道</string>
+    <string name="set_tunnel_detail">易控自身作为组网节点入网（用户态，不占系统 VPN 槽位）。启用后，勾选「经隧道连接」的设备经隧道连接被控端私网地址</string>
+    <string name="set_tunnel_auth_key">登录密钥（auth key）</string>
+    <string name="set_tunnel_auth_key_hint">留空则使用交互登录（浏览器授权）</string>
+    <string name="set_tunnel_hostname">节点名</string>
+    <string name="set_tunnel_start">启动节点并登录</string>
+    <string name="set_tunnel_starting">正在启动节点…</string>
+    <string name="set_tunnel_failed">节点启动失败：</string>
+    <string name="set_tunnel_status">节点状态：</string>
+    <string name="set_connect_timeout">连接超时（秒）</string>
+    <string name="set_connect_timeout_detail">0 为自动：局域网直连 15 秒，经隧道连接 60 秒</string>
+    <string name="device_use_tunnel">经隧道连接</string>
+    <string name="device_use_tunnel_detail">经内嵌组网隧道连接，地址填写被控端私网地址；须先在设置中启用内嵌组网隧道</string>
 </resources>

@@ -16,6 +16,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.tunnel.TunnelManager;
 
 public class AdbTools {
     private static final ConcurrentHashMap<String, Adb> allAdbConnect = new ConcurrentHashMap<>();
@@ -24,12 +25,18 @@ public class AdbTools {
 
     // 连接ADB
     public static Adb connectADB(Device device) throws Exception {
-        String addressId = device.isLinkDevice() ? device.address : device.address + ":" + device.adbPort;
+        boolean useTunnel = device.useTunnel && TunnelManager.isEnabled() && !device.isLinkDevice();
+        String addressId = device.isLinkDevice() ? device.address
+                : (useTunnel ? "tunnel:" : "") + device.address + ":" + device.adbPort;
         Adb adb = allAdbConnect.get(addressId);
         if (adb == null || adb.isClosed()) {
             if (device.isLinkDevice())
                 adb = new Adb(usbDevicesList.get(addressId), AppData.keyPair);
-            else adb = new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair);
+            else if (useTunnel) {
+                // 隧道模式：连接本地回环转发端口，桥接层经内嵌组网转发到被控端私网地址
+                int localPort = TunnelManager.forward(device.address, device.adbPort);
+                adb = new Adb("127.0.0.1", localPort, AppData.keyPair);
+            } else adb = new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair);
             Adb existing = allAdbConnect.putIfAbsent(addressId, adb);
             if (existing != null && !existing.isClosed()) {
                 adb.close();
@@ -113,7 +120,8 @@ public class AdbTools {
                 for (Device device : new ArrayList<>(devicesList)) {
                     boolean online = device.isLinkDevice()
                             ? usbDevicesList.containsKey(device.address)
-                            : isPortOpen(device.address, device.adbPort);
+                            : (device.useTunnel && TunnelManager.isEnabled())
+                            || isPortOpen(device.address, device.adbPort);
                     Boolean old = onlineMap.put(device.uuid, online);
                     if (old == null || old != online) changed = true;
                 }

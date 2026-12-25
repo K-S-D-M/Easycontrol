@@ -7,12 +7,12 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId "top.saymzx.easycontrol.app"
-        minSdk 23
+        minSdk 26
         targetSdk 34
         versionCode 10603
         versionName "1.6.3"
         ndk {
-            abiFilters "arm64-v8a", "armeabi-v7a", "x86", "x86_64"
+            abiFilters "arm64-v8a", "armeabi-v7a"
         }
     }
     viewBinding {
@@ -71,6 +71,8 @@ androidComponents {
     }
 }
 dependencies {
+    // 内嵌组网桥接（tsnet 用户态节点），由 tailnet/build-aar.sh 经 gomobile 生成
+    implementation files('libs/tailnet.aar')
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'com.kotlinx:appUpdate:0.0.5'
 }

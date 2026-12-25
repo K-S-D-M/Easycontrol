@@ -99,3 +99,23 @@
 - 本地克隆：`~/workspace/Easycontrol-fork`（origin 为 fork，upstream 为 yutils/Easycontrol）
 - 原版克隆（仅作参考）：`~/workspace/Easycontrol`（mingzhixian/Easycontrol，已停更）
 - 设备私网地址、节点名、auth key 等具体信息在用户私有共享记忆库中，接手时向用户索取，不写入本仓库。
+
+## 8. 开发进度
+
+### 2026-12-25 第一轮（进行中）
+
+已完成：
+
+- Go 桥接模块 `tailnet/bridge/bridge.go`：tsnet 节点 Start/Stop/Status/AuthURL、本地回环转发 Forward/CloseForward、交互登录链接轮询回调；`tailnet/build-aar.sh` 经 gomobile 生成 AAR（arm64/arm，androidapi 26，Java 包名 `top.saymzx.easycontrol.tailnet`）。AAR 不入库，构建前先运行该脚本。
+- Java 集成：`tunnel/TunnelManager.java` 管理节点启停与转发；`AdbTools.connectADB` 隧道模式改连本地回环端口，缓存键含模式，在线探测对隧道设备不做直连误判；`ClientStream` 隧道模式跳过服务端口直连、强制 ADB 中转。
+- 连接超时改为设置项可调（隧道设置页，0 为自动：直连 15 秒、隧道 60 秒），不再写死。
+- 日志落盘：`PublicTools.logToast` 同时写应用外部文件目录 `easycontrol.log`（带时间戳、1MB 滚动截断），经 ADB 读取，不做应用内导出界面。
+- 设置界面：新增隧道设置页（总开关、登录密钥、节点名、连接超时、启动节点、节点状态），入口在设置页；设备编辑页参数组新增「经隧道连接」开关，Device 新增 `useTunnel` 字段，数据库版本 25 升至 26。
+- minSdk 23 升至 26，ABI 收窄为 arm64-v8a 与 armeabi-v7a。
+
+待完成：
+
+- Go 依赖下载与 `go mod tidy`（tailscale.com v1.106.8），gomobile 生成 AAR 并核对生成类名与 TunnelManager 调用一致。
+- 构建 debug APK，装到备用机验证不崩溃、设置页可用；主力机无法远程安装，APK 交付用户安装。
+- 使用限时带标签 auth key 实测节点入网与经隧道连接被控端私网 ADB 端口（密钥由用户在后台生成，不入库）。
+- 前台服务保活与电池白名单引导（当前节点随应用进程运行）。

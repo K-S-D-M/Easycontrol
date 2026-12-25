@@ -225,4 +225,17 @@
     <string name="locale_changed">Language changed, restart the app to take effect?</string>
     <string name="locale_restart">Restart</string>
 
+    <string name="set_tunnel">Embedded mesh tunnel</string>
+    <string name="set_tunnel_detail">EasyControl joins the tailnet as its own node (userspace, no system VPN slot). Devices with "Connect via tunnel" enabled connect to the peer private address through the tunnel</string>
+    <string name="set_tunnel_auth_key">Auth key</string>
+    <string name="set_tunnel_auth_key_hint">Leave empty for interactive login in browser</string>
+    <string name="set_tunnel_hostname">Node name</string>
+    <string name="set_tunnel_start">Start node and log in</string>
+    <string name="set_tunnel_starting">Starting node…</string>
+    <string name="set_tunnel_failed">Node failed to start: </string>
+    <string name="set_tunnel_status">Node status: </string>
+    <string name="set_connect_timeout">Connect timeout (seconds)</string>
+    <string name="set_connect_timeout_detail">0 = auto: 15s for LAN direct, 60s via tunnel</string>
+    <string name="device_use_tunnel">Connect via tunnel</string>
+    <string name="device_use_tunnel_detail">Connect through the embedded mesh tunnel; address is the peer private address. Enable the tunnel in settings first</string>
 </resources>

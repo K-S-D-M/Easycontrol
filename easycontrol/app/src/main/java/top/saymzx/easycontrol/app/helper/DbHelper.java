@@ -16,7 +16,7 @@ import top.saymzx.easycontrol.app.entity.Device;
 public class DbHelper extends SQLiteOpenHelper {
 
     private static final String dataBaseName = "app.db";
-    private static final int version = 25;
+    private static final int version = 26;
     private final String tableName = "DevicesDb";
 
     public DbHelper(Context context) {
@@ -64,7 +64,8 @@ public class DbHelper extends SQLiteOpenHelper {
         stringBuilder.append("smallXLan integer,");
         stringBuilder.append("smallYLan integer,");
         stringBuilder.append("smallLengthLan integer,");
-        stringBuilder.append("miniY integer);");
+        stringBuilder.append("miniY integer,");
+        stringBuilder.append("useTunnel integer);");
         db.execSQL(stringBuilder.toString());
     }
 
@@ -171,6 +172,7 @@ public class DbHelper extends SQLiteOpenHelper {
         values.put("smallYLan", device.smallYLan);
         values.put("smallLengthLan", device.smallLengthLan);
         values.put("miniY", device.miniY);
+        values.put("useTunnel", device.useTunnel ? 1 : 0);
         return values;
     }
 
@@ -321,6 +323,10 @@ public class DbHelper extends SQLiteOpenHelper {
                 }
                 case "miniY": {
                     device.miniY = cursor.getInt(i);
+                    break;
+                }
+                case "useTunnel": {
+                    device.useTunnel = cursor.getInt(i) == 1;
                     break;
                 }
             }

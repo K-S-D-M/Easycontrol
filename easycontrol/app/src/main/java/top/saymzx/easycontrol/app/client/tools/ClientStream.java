@@ -39,9 +39,18 @@ public class ClientStream {
     private static final boolean supportH265 = DecodecTools.isSupportH265();
     private static final boolean supportOpus = DecodecTools.isSupportOpus();
 
-    private static final int timeoutDelay = 1000 * 15;
+    // 连接超时：设置项可调（秒）；未设置时局域网直连默认 15 秒，
+    // 隧道模式默认 60 秒（中继延迟高，握手与服务端启动耗时更长）
+    private final int timeoutDelay;
+
+    private static int resolveTimeoutDelay(Device device) {
+        int sec = AppData.setting == null ? 0 : AppData.setting.getConnectTimeoutSec();
+        if (sec > 0) return sec * 1000;
+        return device.useTunnel ? 1000 * 60 : 1000 * 15;
+    }
 
     public ClientStream(Device device, MyInterface.MyFunctionBoolean handle) {
+        timeoutDelay = resolveTimeoutDelay(device);
         // 幂等保护：确保 handle 只被调用一次，避免超时后连接成功导致重复注册
         AtomicBoolean handleCalled = new AtomicBoolean(false);
         // 超时
@@ -114,7 +123,7 @@ public class ClientStream {
         Thread.sleep(50);
         int reTry = 40;
         int reTryTime = timeoutDelay / reTry;
-        if (!device.isLinkDevice()) {
+        if (!device.isLinkDevice() && !device.useTunnel) {
             long startTime = System.currentTimeMillis();
             boolean mainConn = false;
             InetSocketAddress inetSocketAddress = new InetSocketAddress(PublicTools.getIp(device.address), device.serverPort);

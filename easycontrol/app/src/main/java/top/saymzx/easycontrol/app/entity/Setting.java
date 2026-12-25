@@ -95,6 +95,46 @@ public final class Setting {
         editor.apply();
     }
 
+    // 启用内嵌组网隧道（应用内用户态 Tailscale 节点）
+    public boolean getTunnelEnabled() {
+        return sharedPreferences.getBoolean("tunnelEnabled", false);
+    }
+
+    public void setTunnelEnabled(boolean value) {
+        editor.putBoolean("tunnelEnabled", value);
+        editor.apply();
+    }
+
+    // 隧道节点登录密钥（auth key），为空时走交互登录
+    public String getTunnelAuthKey() {
+        return sharedPreferences.getString("tunnelAuthKey", "");
+    }
+
+    public void setTunnelAuthKey(String value) {
+        editor.putString("tunnelAuthKey", value);
+        editor.apply();
+    }
+
+    // 隧道节点名
+    public String getTunnelHostname() {
+        return sharedPreferences.getString("tunnelHostname", "easycontrol");
+    }
+
+    public void setTunnelHostname(String value) {
+        editor.putString("tunnelHostname", value);
+        editor.apply();
+    }
+
+    // 连接超时秒数（设置项可调；隧道模式默认更长，见 ClientStream）
+    public int getConnectTimeoutSec() {
+        return sharedPreferences.getInt("connectTimeoutSec", 0);
+    }
+
+    public void setConnectTimeoutSec(int value) {
+        editor.putInt("connectTimeoutSec", value);
+        editor.apply();
+    }
+
     public Setting(SharedPreferences sharedPreferences) {
         this.sharedPreferences = sharedPreferences;
         this.editor = sharedPreferences.edit();

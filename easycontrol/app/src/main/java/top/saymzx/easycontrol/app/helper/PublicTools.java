@@ -128,11 +128,40 @@ public class PublicTools {
         }
     }
 
-    // 日志
+    // 日志：同时写系统 logcat 与应用外部文件目录的日志文件，
+    // 文件路径为 getExternalFilesDir()/easycontrol.log，可经 ADB 读取，
+    // 不提供应用内导出界面。文件超过 1MB 时截断保留后半部分。
+    private static final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
+
     public static void logToast(String type, String msg, boolean showToast) {
         Log.e("Easycontrol_" + type, msg);
+        writeLogFile(type, msg);
         if (showToast)
             AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + msg, Toast.LENGTH_SHORT).show());
+    }
+
+    private static void writeLogFile(String type, String msg) {
+        if (AppData.applicationContext == null) return;
+        // 单条日志截断，避免服务端 shell 输出等大文本撑爆日志文件
+        String text = msg.length() > 2000 ? msg.substring(0, 2000) + "...(truncated)" : msg;
+        logExecutor.execute(() -> {
+            try {
+                File dir = AppData.applicationContext.getExternalFilesDir(null);
+                if (dir == null) return;
+                File file = new File(dir, "easycontrol.log");
+                if (file.length() > 1024 * 1024) {
+                    byte[] all = java.nio.file.Files.readAllBytes(file.toPath());
+                    java.nio.file.Files.write(file.toPath(),
+                            java.util.Arrays.copyOfRange(all, all.length / 2, all.length));
+                }
+                String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",
+                        java.util.Locale.US).format(new java.util.Date())
+                        + " [" + type + "] " + text + "\n";
+                java.nio.file.Files.write(file.toPath(), line.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     // 获取密钥文件
