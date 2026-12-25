@@ -17,6 +17,12 @@ import (
 	"time"
 
 	"tailscale.com/tsnet"
+
+	// Android 适配：应用 UID 无 NETLINK_ROUTE 权限，net.Interfaces()
+	// 报 route ip+net: netlinkrib: permission denied，节点无法启动。
+	// androidbin 注册接口列表回退（UDP 路由探测）、Android DNS 与
+	// 系统 CA 证书，是官方为 Android 环境提供的适配包，必须引入。
+	_ "tailscale.com/feature/androidbin"
 )
 
 // EventCallback 供 Java 侧接收节点状态变化与交互登录链接。
