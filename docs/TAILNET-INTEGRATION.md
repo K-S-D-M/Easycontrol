@@ -151,3 +151,9 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 
 - 可以并入，但形式是选择性移植而非合并上游代码，工作量估计：仅移植 Socket 超时与关键帧配置包约 1 至 2 天含双机复测；全面对齐 v5.2 服务端能力（含虚拟屏、AV1 编码）约 1 至 2 周，且协议变更风险高。
 - 建议时机：先完成组网验收（auth key 入网、K90 外出流量连接 SP300 出画面），再做选择性移植。理由：当前阻塞点是组网登录与 K90 白屏定位，与 scrcpy 版本无关；先同步上游会扩大变量，不利于定位。组网验收通过后，按「Socket 超时 → 关键帧配置包 → 音频采集范围」顺序逐项移植，每项单独提交并双机复测。
+
+## 10. 交互登录修复（2026-12-26）
+
+- 根因：内嵌节点在 Android 上报 `tsnet.Up: tsnet: route ip+net: netlinkrib: permission denied`。应用 UID 无 NETLINK_ROUTE 权限，Go 标准库 `net.Interfaces()` 失败，netmon 无法启动，节点在生成登录链接前即退出，故浏览器从未被调用。
+- 修复：桥接包引入官方 Android 适配包 `tailscale.com/feature/androidbin`（接口列表回退、Android DNS、系统 CA 证书）；登录链接三重捕获（tsnet UserLogf/Logf 解析、状态轮询、回调），状态新增 `waiting-login`，登录链接写入日志；日志文件改放公共下载目录 `Download/easycontrol.log`（MediaStore 写入）。
+- 提交：`9f347a3`（登录回调与日志目录）、`dbd5134`（androidbin 适配），CI 51831359217 构建成功。
