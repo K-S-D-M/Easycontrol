@@ -32,6 +32,9 @@ type EventCallback interface {
 	OnAuthURL(url string)
 	// OnState 在节点状态变化时回调，参数为状态文本。
 	OnState(state string)
+	// OnLog 在节点启动各阶段回调阶段日志（已脱敏，不含登录链接原文），
+	// 供 Java 侧写入日志文件定位启动挂起位置。
+	OnLog(msg string)
 }
 
 var (
@@ -71,6 +74,7 @@ func reportAuthURL(url string) {
 	cb := callback
 	mu.Unlock()
 	if changed {
+		stageLog("阶段：已获取交互登录链接，等待用户在浏览器授权")
 		setState("waiting-login")
 		if cb != nil {
 			cb.OnAuthURL(url)
@@ -78,13 +82,30 @@ func reportAuthURL(url string) {
 	}
 }
 
+// stageLog 回传启动阶段日志到 Java 侧落盘。登录链接属于临时授权凭据，
+// 一律脱敏后再回传，日志文件只保留阶段信息。
+func stageLog(msg string) {
+	msg = authURLPattern.ReplaceAllString(msg, "[登录链接已脱敏]")
+	if len(msg) > 500 {
+		msg = msg[:500] + "...(truncated)"
+	}
+	mu.Lock()
+	cb := callback
+	mu.Unlock()
+	if cb != nil {
+		cb.OnLog(msg)
+	}
+}
+
 // captureLog 捕获 tsnet 内部日志：交互登录链接经 UserLogf 输出，
-// 在此解析并回调；其余日志经状态通道回传便于 ADB 日志排查。
+// 在此解析并回调；其余日志脱敏后回传为阶段日志，便于定位启动挂起
+// （例如停在 profile migrate 之后未进入登录流程）。
 func captureLog(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	if url := authURLPattern.FindString(msg); url != "" {
 		reportAuthURL(url)
 	}
+	stageLog("tsnet: " + msg)
 }
 
 // Start 启动内嵌节点。stateDir 为节点状态目录（应用私有目录），
@@ -104,35 +125,88 @@ func Start(stateDir, hostname, authKey string) error {
 		Logf:     captureLog,
 	}
 	server = s
+	authURL = ""
 	mu.Unlock()
 
 	setState("starting")
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	// 交互登录需要用户切换到浏览器完成授权，独立使用 10 分钟超时，
+	// 不与后续连接超时共用计时；auth key 登录维持 180 秒。
+	timeout := 180 * time.Second
+	if authKey == "" {
+		timeout = 600 * time.Second
+	}
+	stageLog(fmt.Sprintf("阶段：创建节点完成，开始入网（登录超时 %d 秒，交互登录=%v）",
+		int(timeout.Seconds()), authKey == ""))
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	// 交互登录时轮询状态获取登录链接，回调 Java 侧打开浏览器。
 	go pollAuthURL(ctx, s)
 	if _, err := s.Up(ctx); err != nil {
-		setState("error: " + err.Error())
+		// 启动失败必须清理：关闭节点与全部转发、清空状态，
+		// 否则下一次 Start 会误报「节点已启动」且无法重试。
+		stageLog("阶段：入网失败，开始清理：" + err.Error())
+		cleanupAfterFailure(s)
+		stageLog("阶段：清理完成，状态回 stopped，可重新启动")
 		return err
 	}
+	mu.Lock()
+	authURL = ""
+	mu.Unlock()
+	stageLog("阶段：入网成功")
 	setState("running")
 	return nil
 }
 
+// cleanupAfterFailure 释放启动失败的节点与转发，状态回 stopped 以便重试。
+func cleanupAfterFailure(s *tsnet.Server) {
+	mu.Lock()
+	if server == s {
+		server = nil
+	}
+	authURL = ""
+	for port, ln := range forwards {
+		ln.Close()
+		delete(forwards, port)
+	}
+	mu.Unlock()
+	_ = s.Close()
+	setState("stopped")
+}
+
 func pollAuthURL(ctx context.Context, s *tsnet.Server) {
+	stageLog("阶段：开始轮询节点状态与登录链接")
+	lastBackend := ""
+	lastErr := ""
+	lastErrAt := time.Time{}
+	logErr := func(stage string, err error) {
+		// 同一错误 15 秒内只记一次，避免刷屏掩盖阶段信息
+		if err.Error() == lastErr && time.Since(lastErrAt) < 15*time.Second {
+			return
+		}
+		lastErr = err.Error()
+		lastErrAt = time.Now()
+		stageLog("阶段：" + stage + "失败：" + err.Error())
+	}
 	for {
 		select {
 		case <-ctx.Done():
+			stageLog("阶段：状态轮询结束")
 			return
 		case <-time.After(1 * time.Second):
 		}
 		lc, err := s.LocalClient()
 		if err != nil {
+			logErr("获取 LocalClient", err)
 			continue
 		}
 		st, err := lc.Status(ctx)
 		if err != nil {
+			logErr("获取节点状态", err)
 			continue
+		}
+		if st.BackendState != lastBackend {
+			lastBackend = st.BackendState
+			stageLog("阶段：后端状态 " + st.BackendState)
 		}
 		if st.AuthURL != "" {
 			reportAuthURL(st.AuthURL)
@@ -145,6 +219,7 @@ func Stop() error {
 	mu.Lock()
 	s := server
 	server = nil
+	authURL = ""
 	for port, ln := range forwards {
 		ln.Close()
 		delete(forwards, port)

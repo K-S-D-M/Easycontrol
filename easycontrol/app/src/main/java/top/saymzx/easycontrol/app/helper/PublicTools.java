@@ -149,22 +149,34 @@ public class PublicTools {
     private static Uri resolveLogFileUri(Context context) {
         if (logFileUri != null) return logFileUri;
         android.content.ContentResolver resolver = context.getContentResolver();
-        String[] projection = {MediaStore.Downloads._ID};
-        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND "
-                + MediaStore.Downloads.RELATIVE_PATH + "=?";
-        String[] args = {"easycontrol.log", Environment.DIRECTORY_DOWNLOADS + "/"};
+        // 先按文件名查找已有日志并复用同一条目，避免每次进程重启都新建
+        // 导致 MediaStore 自动改名为 easycontrol.log (1).txt 等重名文件。
+        // RELATIVE_PATH 的存储形式各版本不一（Download 与 Download/），
+        // 故只按文件名查询，再校验路径前缀。
+        String[] projection = {MediaStore.Downloads._ID, MediaStore.Downloads.RELATIVE_PATH,
+                MediaStore.Downloads.SIZE};
+        String selection = MediaStore.Downloads.DISPLAY_NAME + "=?";
+        String[] args = {"easycontrol.log"};
         try (android.database.Cursor cursor = resolver.query(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                logFileUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                        String.valueOf(cursor.getLong(0)));
-                return logFileUri;
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    String rel = cursor.getString(1);
+                    if (rel != null && rel.startsWith(Environment.DIRECTORY_DOWNLOADS)) {
+                        logFileUri = Uri.withAppendedPath(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                String.valueOf(cursor.getLong(0)));
+                        // 以已有文件大小初始化计数，滚动截断跨进程一致
+                        logBytesWritten = cursor.getLong(2);
+                        return logFileUri;
+                    }
+                }
             }
         } catch (Exception ignored) {
         }
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, "easycontrol.log");
-        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
         logFileUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         return logFileUri;

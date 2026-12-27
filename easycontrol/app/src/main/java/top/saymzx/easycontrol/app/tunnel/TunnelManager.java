@@ -1,8 +1,6 @@
 package top.saymzx.easycontrol.app.tunnel;
 
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
 
 import java.io.File;
 
@@ -17,7 +15,8 @@ import top.saymzx.easycontrol.tailnet.bridge.EventCallback;
  * 转发端口，由 Go 桥接层经隧道转发到被控端私网地址。
  */
 public final class TunnelManager {
-    private static volatile boolean starting = false;
+    private static final Object LOCK = new Object();
+    private static boolean starting = false;
 
     private TunnelManager() {
     }
@@ -34,43 +33,68 @@ public final class TunnelManager {
         }
     }
 
-    /** 确保节点已启动并入网；阻塞调用，须在后台线程执行。 */
-    public static synchronized void ensureStarted() throws Exception {
+    /**
+     * 确保节点已启动并入网；阻塞调用，须在后台线程执行。
+     * 交互登录独立计时（Go 侧 10 分钟），不占用后续连接超时；
+     * 并发调用者等待启动完成，等待上限与登录超时一致。
+     */
+    public static void ensureStarted() throws Exception {
         if ("running".equals(status())) return;
-        if (starting) {
-            // 等待并发启动完成
-            for (int i = 0; i < 90 && !"running".equals(status()); i++) Thread.sleep(1000);
-            if ("running".equals(status())) return;
-            throw new Exception("隧道节点启动超时，状态：" + status());
+        boolean starter;
+        synchronized (LOCK) {
+            starter = !starting;
+            if (starter) starting = true;
         }
-        starting = true;
-        try {
-            Context context = AppData.applicationContext;
-            Bridge.setCallback(new EventCallback() {
-                @Override
-                public void onAuthURL(String url) {
-                    PublicTools.logToast("tunnel", "需要交互登录，登录链接：" + url, true);
-                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(intent);
+        if (starter) {
+            try {
+                startNode();
+                return;
+            } finally {
+                synchronized (LOCK) {
+                    starting = false;
+                    LOCK.notifyAll();
                 }
+            }
+        }
+        // 等待并发启动完成：交互登录最长 10 分钟，等待上限取 11 分钟
+        long deadline = System.currentTimeMillis() + 11 * 60 * 1000L;
+        synchronized (LOCK) {
+            while (starting && System.currentTimeMillis() < deadline) {
+                LOCK.wait(1000);
+            }
+        }
+        if ("running".equals(status())) return;
+        throw new Exception("隧道节点启动超时或失败，状态：" + status());
+    }
 
-                @Override
-                public void onState(String state) {
-                    PublicTools.logToast("tunnel", "节点状态：" + state, false);
-                }
-            });
-            File stateDir = new File(context.getFilesDir(), "tailscale");
-            //noinspection ResultOfMethodCallIgnored
-            stateDir.mkdirs();
-            PublicTools.logToast("tunnel", "正在启动内嵌组网节点", false);
-            Bridge.start(stateDir.getAbsolutePath(),
-                    AppData.setting.getTunnelHostname(),
-                    AppData.setting.getTunnelAuthKey());
-            PublicTools.logToast("tunnel", "内嵌组网节点已入网", false);
-        } finally {
-            starting = false;
-        }
+    private static void startNode() throws Exception {
+        Context context = AppData.applicationContext;
+        Bridge.setCallback(new EventCallback() {
+            @Override
+            public void onAuthURL(String url) {
+                // 登录链接是临时授权凭据：只打开浏览器，不写入公共日志文件
+                PublicTools.logToast("tunnel", "节点状态：waiting-login（已打开浏览器等待授权）", true);
+                PublicTools.startUrl(context, url);
+            }
+
+            @Override
+            public void onState(String state) {
+                PublicTools.logToast("tunnel", "节点状态：" + state, false);
+            }
+
+            @Override
+            public void onLog(String msg) {
+                PublicTools.logToast("tunnel-stage", msg, false);
+            }
+        });
+        File stateDir = new File(context.getFilesDir(), "tailscale");
+        //noinspection ResultOfMethodCallIgnored
+        stateDir.mkdirs();
+        PublicTools.logToast("tunnel", "正在启动内嵌组网节点", false);
+        Bridge.start(stateDir.getAbsolutePath(),
+                AppData.setting.getTunnelHostname(),
+                AppData.setting.getTunnelAuthKey());
+        PublicTools.logToast("tunnel", "内嵌组网节点已入网", false);
     }
 
     public static void stop() {
@@ -87,7 +111,7 @@ public final class TunnelManager {
     public static int forward(String address, int port) throws Exception {
         ensureStarted();
         long localPort = Bridge.forward(address + ":" + port);
-        PublicTools.logToast("tunnel", "本地转发 127.0.0.1:" + localPort + " -> " + address + ":" + port, false);
+        PublicTools.logToast("tunnel", "本地转发已建立 -> 被控端 ADB 端口 " + port, false);
         return (int) localPort;
     }
 }

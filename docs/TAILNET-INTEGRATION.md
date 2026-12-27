@@ -157,3 +157,11 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 根因：内嵌节点在 Android 上报 `tsnet.Up: tsnet: route ip+net: netlinkrib: permission denied`。应用 UID 无 NETLINK_ROUTE 权限，Go 标准库 `net.Interfaces()` 失败，netmon 无法启动，节点在生成登录链接前即退出，故浏览器从未被调用。
 - 修复：桥接包引入官方 Android 适配包 `tailscale.com/feature/androidbin`（接口列表回退、Android DNS、系统 CA 证书）；登录链接三重捕获（tsnet UserLogf/Logf 解析、状态轮询、回调），状态新增 `waiting-login`，登录链接写入日志；日志文件改放公共下载目录 `Download/easycontrol.log`（MediaStore 写入）。
 - 提交：`9f347a3`（登录回调与日志目录）、`dbd5134`（androidbin 适配），CI 51831359217 构建成功。
+
+## 11. 四家审查 P0 修复与启动阶段日志（2026-12-28）
+
+- 节点启动失败清理：`tailnet/bridge/bridge.go` 的 `Start` 在 `s.Up` 失败时关闭节点与全部转发、清空登录链接、状态回 `stopped`，可直接重试，不再误报「节点已启动」；`Stop` 同步清空登录链接。
+- 交互登录与连接超时解耦：无 auth key 时 Go 侧入网超时独立为 10 分钟；`TunnelManager.ensureStarted` 不再以方法锁阻塞整个登录过程，并发等待上限 11 分钟；`ClientStream` 在隧道节点就绪后才启动连接超时计时，登录耗时不误触发连接超时。隧道生效判断统一为设备勾选且总开关开启。
+- 登录链接脱敏：链接只打开浏览器，不写入公共下载日志；桥接层阶段日志与 tsnet 内部日志回传前均将登录链接替换为脱敏标记，日志只保留 `waiting-login` 等阶段信息。
+- 启动阶段日志：桥接层新增 `OnLog` 回调，记录创建节点、开始入网、状态轮询、后端状态变化、LocalClient 与状态获取失败（同类错误 15 秒节流）、获取登录链接、入网成功或失败清理；tsnet 内部日志脱敏后一并回传，Java 侧以 `tunnel-stage` 标签写入 `Download/easycontrol.log`，用于定位停在 `starting`、profile migrate 后未进入登录流程的挂起。
+- 附带修复：隧道设置页节点状态文字改用主题主文字色并定时刷新；日志文件 MediaStore 查询只按文件名并校验下载目录前缀、复用已有条目，MIME 改为 `application/octet-stream`，避免重名为 `easycontrol.log (N).txt`，滚动计数以已有文件大小初始化。

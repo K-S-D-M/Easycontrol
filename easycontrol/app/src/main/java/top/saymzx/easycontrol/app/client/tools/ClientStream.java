@@ -21,6 +21,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.tunnel.TunnelManager;
 
 public class ClientStream {
     private volatile boolean isClose = false;
@@ -46,7 +47,7 @@ public class ClientStream {
     private static int resolveTimeoutDelay(Device device) {
         int sec = AppData.setting == null ? 0 : AppData.setting.getConnectTimeoutSec();
         if (sec > 0) return sec * 1000;
-        return device.useTunnel ? 1000 * 60 : 1000 * 15;
+        return (device.useTunnel && TunnelManager.isEnabled()) ? 1000 * 60 : 1000 * 15;
     }
 
     public ClientStream(Device device, MyInterface.MyFunctionBoolean handle) {
@@ -71,6 +72,11 @@ public class ClientStream {
         // 连接
         connectThread = new Thread(() -> {
             try {
+                // 隧道模式先确保节点入网（含交互登录，独立计时），
+                // 节点就绪后才启动连接超时，避免登录耗时误触发连接超时
+                if (device.useTunnel && TunnelManager.isEnabled() && !device.isLinkDevice())
+                    TunnelManager.ensureStarted();
+                timeOutThread.start();
                 adb = AdbTools.connectADB(device);
                 startServer(device);
                 connectServer(device);
@@ -83,7 +89,6 @@ public class ClientStream {
             }
         });
         connectThread.start();
-        timeOutThread.start();
     }
 
     // 连接失败提示：区分「网络不通」与「被设备拒绝(未开网络调试/未授权)」，便于用户定位原因
@@ -123,7 +128,7 @@ public class ClientStream {
         Thread.sleep(50);
         int reTry = 40;
         int reTryTime = timeoutDelay / reTry;
-        if (!device.isLinkDevice() && !device.useTunnel) {
+        if (!device.isLinkDevice() && !(device.useTunnel && TunnelManager.isEnabled())) {
             long startTime = System.currentTimeMillis();
             boolean mainConn = false;
             InetSocketAddress inetSocketAddress = new InetSocketAddress(PublicTools.getIp(device.address), device.serverPort);

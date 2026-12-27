@@ -82,6 +82,11 @@ public class TunnelSetActivity extends AppCompatActivity {
         // 节点状态
         statusView = new android.widget.TextView(this);
         statusView.setPadding(48, 32, 48, 32);
+        statusView.setTextSize(16);
+        // 使用主题主文字色，避免深色背景下默认颜色过暗看不清
+        android.util.TypedValue tv = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.textColorPrimary, tv, true);
+        statusView.setTextColor(tv.data);
         binding.setDisplay.addView(statusView);
         refreshStatus();
     }
@@ -91,10 +96,26 @@ public class TunnelSetActivity extends AppCompatActivity {
             statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status());
     }
 
+    private final Runnable statusRefresher = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            handler.postDelayed(this, 2000);
+        }
+    };
+
     @Override
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        // 节点启动与等待登录期间状态变化较快，定时刷新显示
+        handler.postDelayed(statusRefresher, 2000);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(statusRefresher);
     }
 
     private void editAuthKey() {
