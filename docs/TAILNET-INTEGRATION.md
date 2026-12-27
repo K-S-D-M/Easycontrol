@@ -173,3 +173,10 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 脚本：`scripts/hot-build.sh` 编译模块 dex（需 JDK 与 SDK build-tools 的 d8）；`scripts/hot-push.sh [adb-serial] [dex 路径]` 推送并重启应用。
 - 边界：仅 Java/Kotlin 逻辑可热替换；Manifest、权限、资源、原生库（含 Go 桥接 AAR 的 .so）改动仍需重装。正式版 `ENABLE_DEBUG_FEATURE=false`，不加载任何外部 dex，不带热更新通道。
 - 后续：隧道与连接逻辑中需频繁迭代的部分逐步收敛到 `HotModule` 接口之后，届时改逻辑只推 dex；接口变更本身仍需重装一次。
+
+## 13. profile migrate 挂起修复（2026-12-28）
+
+- 现象：SP300 与 K60 启动内嵌节点后，阶段日志停在 `pm: migrating "ipn-android" profile to new format`，之后无 `waiting-login`、无浏览器弹出；状态文件仅为 `{}`，默认路由为空。
+- 根因判断：Android 无 `/etc/resolv.conf`，Go cgo 解析器解析控制面域名挂起，后端停在 profile 迁移之后、进入登录流程之前；同时状态轮询经 LocalClient 与 `Up` 并发触发 `doInit`，且 tsnet 内部日志在持有 ipn 锁时同步回调 Java 写文件，均有阻塞后端风险。
+- 修复（提交 `5aa5901`）：桥接包 `init` 设置 `GODEBUG=netdns=go` 强制纯 Go 解析器；`Start` 先显式 `s.Start()` 再启动状态轮询与 `s.Up`；阶段日志改为队列异步回传，队列满丢弃不阻塞；状态轮询单次超时 5 秒。
+- 构建：CI 52189642831 成功，预发布 `test-20261228b`。真机验证待补：SP300 装包后启动节点应进入 `waiting-login` 并弹出浏览器，日志无登录链接原文，失败可重试。验证时 SP300 休眠离线，未能完成装机实测。
