@@ -165,3 +165,11 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 登录链接脱敏：链接只打开浏览器，不写入公共下载日志；桥接层阶段日志与 tsnet 内部日志回传前均将登录链接替换为脱敏标记，日志只保留 `waiting-login` 等阶段信息。
 - 启动阶段日志：桥接层新增 `OnLog` 回调，记录创建节点、开始入网、状态轮询、后端状态变化、LocalClient 与状态获取失败（同类错误 15 秒节流）、获取登录链接、入网成功或失败清理；tsnet 内部日志脱敏后一并回传，Java 侧以 `tunnel-stage` 标签写入 `Download/easycontrol.log`，用于定位停在 `starting`、profile migrate 后未进入登录流程的挂起。
 - 附带修复：隧道设置页节点状态文字改用主题主文字色并定时刷新；日志文件 MediaStore 查询只按文件名并校验下载目录前缀、复用已有条目，MIME 改为 `application/octet-stream`，避免重名为 `easycontrol.log (N).txt`，滚动计数以已有文件大小初始化。
+
+## 12. 开发期热更新方案（2026-12-28）
+
+- 目的：开发期频繁迭代隧道桥接与连接逻辑时，不重装应用即可换代码。不是应用内更新，不面向正式用户。
+- 机制：测试包（`ENABLE_DEBUG_FEATURE=true`，包名带 `.debug`）启动时由 `hotfix/HotModuleLoader.java` 从应用外部文件目录 `hotfix/module.dex` 经 `DexClassLoader` 加载模块（接口 `hotfix/HotModule.java`，实现类 `top.saymzx.easycontrol.hotfix.ModuleImpl`，示例源码在 `hotfix/module/`）；推送经 ADB 或局域网文件传输到该目录，重启进程后生效。加载结果与模块标记写入日志（`hotfix` 标签），隧道设置页状态区同步显示标记。
+- 脚本：`scripts/hot-build.sh` 编译模块 dex（需 JDK 与 SDK build-tools 的 d8）；`scripts/hot-push.sh [adb-serial] [dex 路径]` 推送并重启应用。
+- 边界：仅 Java/Kotlin 逻辑可热替换；Manifest、权限、资源、原生库（含 Go 桥接 AAR 的 .so）改动仍需重装。正式版 `ENABLE_DEBUG_FEATURE=false`，不加载任何外部 dex，不带热更新通道。
+- 后续：隧道与连接逻辑中需频繁迭代的部分逐步收敛到 `HotModule` 接口之后，届时改逻辑只推 dex；接口变更本身仍需重装一次。

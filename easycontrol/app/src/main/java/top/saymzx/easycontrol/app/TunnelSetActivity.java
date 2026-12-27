@@ -93,7 +93,8 @@ public class TunnelSetActivity extends AppCompatActivity {
 
     private void refreshStatus() {
         if (statusView != null)
-            statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status());
+            statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status()
+                    + "\n热更新模块：" + top.saymzx.easycontrol.app.hotfix.HotModuleLoader.marker(this));
     }
 
     private final Runnable statusRefresher = new Runnable() {

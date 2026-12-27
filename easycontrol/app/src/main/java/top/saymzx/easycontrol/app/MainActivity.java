@@ -42,6 +42,8 @@ public class MainActivity extends AppCompatActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         AppData.init(this);
+        // 开发期热更新：测试包启动时加载模块 dex（正式版内部直接返回）
+        top.saymzx.easycontrol.app.hotfix.HotModuleLoader.load(this);
         AppData.myBroadcastReceiver = myBroadcastReceiver;
         ViewTools.setStatusAndNavBar(this);
         ViewTools.setLocale(this);
