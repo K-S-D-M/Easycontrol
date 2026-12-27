@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -37,6 +38,13 @@ type EventCallback interface {
 	OnLog(msg string)
 }
 
+func init() {
+	// Android 无 /etc/resolv.conf，cgo 解析器解析控制面域名会挂起，
+	// 节点停在 profile migrate 后无法进入登录流程。强制纯 Go 解析器，
+	// 与其他 Android tsnet 集成项目的做法一致。
+	_ = os.Setenv("GODEBUG", "netdns=go")
+}
+
 var (
 	mu       sync.Mutex
 	server   *tsnet.Server
@@ -44,7 +52,23 @@ var (
 	state    = "stopped"
 	authURL  string
 	forwards = map[int]net.Listener{}
+	logQueue = make(chan string, 256)
 )
+
+func init() {
+	// 阶段日志异步回传：tsnet 内部日志可能在持有 ipn 锁时输出，
+	// 同步回调 Java 写文件存在死锁与阻塞后端的风险。
+	go func() {
+		for msg := range logQueue {
+			mu.Lock()
+			cb := callback
+			mu.Unlock()
+			if cb != nil {
+				cb.OnLog(msg)
+			}
+		}
+	}()
+}
 
 // SetCallback 注册事件回调，Start 之前调用。
 func SetCallback(cb EventCallback) {
@@ -89,11 +113,10 @@ func stageLog(msg string) {
 	if len(msg) > 500 {
 		msg = msg[:500] + "...(truncated)"
 	}
-	mu.Lock()
-	cb := callback
-	mu.Unlock()
-	if cb != nil {
-		cb.OnLog(msg)
+	select {
+	case logQueue <- msg:
+	default:
+		// 队列满时丢弃阶段日志，不阻塞节点启动
 	}
 }
 
@@ -137,6 +160,14 @@ func Start(stateDir, hostname, authKey string) error {
 	}
 	stageLog(fmt.Sprintf("阶段：创建节点完成，开始入网（登录超时 %d 秒，交互登录=%v）",
 		int(timeout.Seconds()), authKey == ""))
+	// 先显式启动后端再轮询：轮询经 LocalClient 触发 Start 会与
+	// Up 并发进入 doInit，Android 上曾表现为停在 profile migrate。
+	if err := s.Start(); err != nil {
+		stageLog("阶段：后端启动失败，开始清理：" + err.Error())
+		cleanupAfterFailure(s)
+		return err
+	}
+	stageLog("阶段：后端启动完成，等待入网或交互登录")
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	// 交互登录时轮询状态获取登录链接，回调 Java 侧打开浏览器。
@@ -199,7 +230,9 @@ func pollAuthURL(ctx context.Context, s *tsnet.Server) {
 			logErr("获取 LocalClient", err)
 			continue
 		}
-		st, err := lc.Status(ctx)
+		statusCtx, statusCancel := context.WithTimeout(ctx, 5*time.Second)
+		st, err := lc.Status(statusCtx)
+		statusCancel()
 		if err != nil {
 			logErr("获取节点状态", err)
 			continue
