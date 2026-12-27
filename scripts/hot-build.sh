@@ -9,5 +9,7 @@ javac -d "$OUT/classes" \
   easycontrol/app/src/main/java/top/saymzx/easycontrol/app/hotfix/HotModule.java \
   hotfix/module/src/top/saymzx/easycontrol/hotfix/ModuleImpl.java
 D8="${D8:-d8}"
-"$D8" --output hotfix/module.dex "$OUT/classes/top/saymzx/easycontrol/hotfix/ModuleImpl.class"
+mkdir -p "$OUT/dex"
+"$D8" --output "$OUT/dex" "$OUT/classes/top/saymzx/easycontrol/hotfix/ModuleImpl.class"
+cp "$OUT/dex/classes.dex" hotfix/module.dex
 echo "已生成 hotfix/module.dex"
