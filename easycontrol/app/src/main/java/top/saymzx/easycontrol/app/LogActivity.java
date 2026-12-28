@@ -7,7 +7,6 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -43,16 +42,18 @@ public class LogActivity extends AppCompatActivity {
         refresh();
     }
 
-    private int themeColor(int attr) {
-        TypedValue tv = new TypedValue();
-        getTheme().resolveAttribute(attr, tv, true);
-        return tv.data;
+    // 使用应用自身颜色资源（浅色/深色两套），不用系统主题文字色：
+    // 本应用主题下 android.R.attr.textColorPrimary 解析为白色，
+    // 在浅色背景上不可见（SP300 实测）。
+    private int textColor() {
+        return getResources().getColor(R.color.onBackground);
     }
 
     private LinearLayout buildUi() {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(getResources().getColor(R.color.background));
         root.setPadding(pad, pad, pad, pad);
 
         // 标题行：返回 + 标题
@@ -66,7 +67,7 @@ public class LogActivity extends AppCompatActivity {
         TextView title = new TextView(this);
         title.setText(R.string.set_log);
         title.setTextSize(20);
-        title.setTextColor(themeColor(android.R.attr.textColorPrimary));
+        title.setTextColor(textColor());
         title.setPadding(pad, 0, 0, 0);
         titleRow.addView(title);
         root.addView(titleRow);
@@ -74,7 +75,7 @@ public class LogActivity extends AppCompatActivity {
         // 节点状态详情
         detailView = new TextView(this);
         detailView.setTextSize(14);
-        detailView.setTextColor(themeColor(android.R.attr.textColorPrimary));
+        detailView.setTextColor(textColor());
         detailView.setPadding(0, pad, 0, pad / 2);
         detailView.setTextIsSelectable(true);
         root.addView(detailView);
@@ -97,7 +98,7 @@ public class LogActivity extends AppCompatActivity {
         logView = new TextView(this);
         logView.setTextSize(11);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextColor(themeColor(android.R.attr.textColorPrimary));
+        logView.setTextColor(textColor());
         logView.setTextIsSelectable(true);
         logView.setPadding(0, pad / 2, 0, pad);
         scrollView.addView(logView);
