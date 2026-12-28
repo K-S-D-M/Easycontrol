@@ -59,6 +59,7 @@ var (
 	authURL   string
 	lastError string
 	forwards  = map[int]net.Listener{}
+	inbound   = map[int]net.Listener{}
 	logQueue  = make(chan string, 256)
 
 	// 阶段日志节流：相同行 60 秒内只回传一次（tsnet 登录提示约每
@@ -313,8 +314,73 @@ func Start(stateDir, hostname, authKey, proxy string) error {
 	}
 	stageLog(fmt.Sprintf("阶段：入网成功（总耗时 %d 毫秒，成功路径：%s）",
 		time.Since(startAt).Milliseconds(), path))
+	// 被控端入站转发：tsnet 节点本身不把入站连接转到本机端口，
+	// 主控端拨本节点私网地址的 ADB/服务端口会被拒绝。在节点上
+	// 监听 5555（ADB）与 25166（易控服务），转发到本机对应端口，
+	// 主控端即可经隧道直连本机被控服务。
+	startInbound(s)
 	setState("running")
 	return nil
+}
+
+// inboundPorts 为被控端入站转发端口：ADB 与易控服务。
+var inboundPorts = []int{5555, 25166}
+
+// startInbound 在 tsnet 节点上监听入站端口并转发到本机回环。
+func startInbound(s *tsnet.Server) {
+	for _, port := range inboundPorts {
+		ln, err := s.Listen("tcp", fmt.Sprintf(":%d", port))
+		if err != nil {
+			stageLog(fmt.Sprintf("入站转发监听失败：端口 %d，原因：%s", port, err.Error()))
+			continue
+		}
+		mu.Lock()
+		if old, ok := inbound[port]; ok {
+			old.Close()
+		}
+		inbound[port] = ln
+		mu.Unlock()
+		stageLog(fmt.Sprintf("入站转发已监听：节点端口 %d → 本机 127.0.0.1:%d", port, port))
+		go acceptInbound(ln, port)
+	}
+}
+
+func acceptInbound(ln net.Listener, port int) {
+	for {
+		client, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		stageLog(fmt.Sprintf("入站连接：端口 %d，来源 %s", port, client.RemoteAddr().String()))
+		go func() {
+			defer client.Close()
+			local, err := net.DialTimeout("tcp",
+				fmt.Sprintf("127.0.0.1:%d", port), 10*time.Second)
+			if err != nil {
+				stageLog(fmt.Sprintf("入站转发连接本机失败：端口 %d，原因：%s", port, err.Error()))
+				return
+			}
+			defer local.Close()
+			done := make(chan struct{}, 2)
+			go func() {
+				io.Copy(local, client)
+				done <- struct{}{}
+			}()
+			go func() {
+				io.Copy(client, local)
+				done <- struct{}{}
+			}()
+			<-done
+		}()
+	}
+}
+
+// closeInboundLocked 关闭全部入站监听，调用方须持有 mu。
+func closeInboundLocked() {
+	for port, ln := range inbound {
+		ln.Close()
+		delete(inbound, port)
+	}
 }
 
 // cleanupAfterFailure 释放启动失败的节点与转发，状态回 stopped 以便重试。
@@ -328,6 +394,7 @@ func cleanupAfterFailure(s *tsnet.Server) {
 		ln.Close()
 		delete(forwards, port)
 	}
+	closeInboundLocked()
 	mu.Unlock()
 	_ = s.Close()
 	setState("stopped")
@@ -386,6 +453,7 @@ func Stop() error {
 		ln.Close()
 		delete(forwards, port)
 	}
+	closeInboundLocked()
 	mu.Unlock()
 	setState("stopped")
 	if s == nil {

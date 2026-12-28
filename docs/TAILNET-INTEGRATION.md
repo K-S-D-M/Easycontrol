@@ -202,3 +202,9 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 接口版本化：`HotModule.API_VERSION=2`；版本 1 仅标记，版本 2 增加动态 UI。新增能力以默认方法追加，旧模块无需改动继续加载；模块以 `apiVersion()` 声明编写版本，加载日志同步记录。
 - 示例与空模块：`hotfix/module/` 示例模块标记 `hotfix-v2-ui`，在四个挂载点各声明一个控件；`hotfix/module-empty/` 空模块标记 `hotfix-empty`，不声明控件，用于验证动态控件消失。`scripts/hot-build.sh` 同时产出 `hotfix/module.dex` 与 `hotfix/module-empty.dex`，CI 产物一并附带。
 - 边界：全新页面类型（新 Activity）、新挂载点、Manifest、权限、资源文件与原生库改动仍需重装底包；已有挂载点内的控件增删改与回调逻辑只推 dex。
+
+## 17. 被控端入站转发（2026-12-28）
+
+- 现象：K90 与 SP300 易控内嵌节点均 running 后，K90 经隧道拨 SP300 易控节点私网地址 5555 被拒绝（connection was refused），拨 SP300 官方 Tailscale 节点地址超时。tsnet 节点本身不把入站连接转发到本机端口，被控端必须显式监听。
+- 实现（`tailnet/bridge/bridge.go`）：节点入网成功后 `startInbound` 在 tsnet 节点上监听 tcp 5555（ADB）与 25166（易控服务），入站连接转发到本机 `127.0.0.1` 对应端口；监听、入站连接与本机连接失败均写阶段日志。`Stop` 与启动失败清理时关闭全部入站监听。
+- 用法：主控端设备地址填被控端易控节点私网地址（非官方客户端节点地址），勾选「经隧道连接」。
