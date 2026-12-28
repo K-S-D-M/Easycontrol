@@ -39,7 +39,9 @@ public final class HotModuleLoader {
             Class<?> cls = Class.forName(
                     "top.saymzx.easycontrol.hotfix.ModuleImpl", true, loader);
             module = (HotModule) cls.getDeclaredConstructor().newInstance();
-            PublicTools.logToast("hotfix", "热更新模块已加载，标记：" + module.marker(), false);
+            PublicTools.logToast("hotfix", "热更新模块已加载，标记：" + module.marker()
+                    + "，接口版本：" + module.apiVersion()
+                    + "（底包支持 " + HotModule.API_VERSION + "）", false);
         } catch (Throwable e) {
             PublicTools.logToast("hotfix", "热更新模块加载失败，回退内置逻辑：" + e, false);
             module = null;

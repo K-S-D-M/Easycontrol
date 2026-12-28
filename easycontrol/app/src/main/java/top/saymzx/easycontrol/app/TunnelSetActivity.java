@@ -83,6 +83,10 @@ public class TunnelSetActivity extends AppCompatActivity {
         binding.setDisplay.addView(ViewTools.createTextCard(this,
                 getString(R.string.set_log),
                 () -> startActivity(new android.content.Intent(this, LogActivity.class))).getRoot());
+        // 热更新动态 UI 挂载点（隧道设置）
+        top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
+                binding.setDisplay,
+                top.saymzx.easycontrol.app.hotfix.HotMount.TUNNEL_SET);
         // 节点状态
         statusView = new android.widget.TextView(this);
         statusView.setPadding(48, 32, 48, 32);

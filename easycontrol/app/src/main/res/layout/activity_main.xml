@@ -66,6 +66,16 @@
 
         </LinearLayout>
 
+        <!-- 热更新动态 UI 挂载点（主页）：模块未声明控件时保持隐藏不占位 -->
+        <LinearLayout
+            android:id="@+id/hot_mount_main"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/spaceLg"
+            android:paddingEnd="@dimen/spaceLg"
+            android:visibility="gone" />
+
         <ListView
             android:id="@+id/devices_list"
             android:layout_width="match_parent"

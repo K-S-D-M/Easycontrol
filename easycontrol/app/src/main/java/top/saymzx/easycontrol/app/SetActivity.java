@@ -33,6 +33,10 @@ public class SetActivity extends AppCompatActivity {
         activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_general), () -> startActivity(new Intent(this, GeneralSetActivity.class))).getRoot());
         // 内嵌组网隧道设置入口
         activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_tunnel), () -> startActivity(new Intent(this, TunnelSetActivity.class))).getRoot());
+        // 热更新动态 UI 挂载点（设置首页）
+        top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
+                activitySetBinding.setDisplay,
+                top.saymzx.easycontrol.app.hotfix.HotMount.SET);
         // 其他
         activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_ip), () -> startActivity(new Intent(this, IpActivity.class))).getRoot());
         activitySetBinding.setOther.addView(ViewTools.createTextCard(this, getString(R.string.set_other_custom_key), () -> startActivity(new Intent(this, AdbKeyActivity.class))).getRoot());

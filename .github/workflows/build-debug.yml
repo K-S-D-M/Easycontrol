@@ -38,3 +38,4 @@ jobs:
           path: |
             easycontrol/app/build/outputs/apk/debug/*.apk
             hotfix/module.dex
+            hotfix/module-empty.dex

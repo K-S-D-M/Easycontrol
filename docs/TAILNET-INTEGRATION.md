@@ -193,3 +193,12 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - DNS 侧结论：gomobile 为 android+cgo 构建，解析应走 cgo/bionic 系统 dnsproxyd；此前强制 `GODEBUG=netdns=go` 反而切到无 `/etc/resolv.conf` 的纯 Go 解析器，默认向 `[::1]:53` 查询被拒绝。已移除强制纯 Go（提交 `7718eb5`，`tailnet/bridge/bridge.go` 第 42 行起注释说明）。
 - 修复（提交 `32215ed`）：`Start` 启动前把 `TS_LOGS_DIR`、`HOME`、`TMPDIR` 指向应用私有状态目录；附带修复崩溃重启后设置页 `ViewTools.setLocale` 空指针。另加启动看门狗（提交 `c927a2f`）：后端启动 20 秒未返回时记录 goroutine 栈。
 - 真机验证（SP300，arm64 精简包分片安装）：节点越过 profile migrate，后端状态 `NeedsLogin`，进入 `waiting-login`，浏览器自动弹出 Tailscale 登录页，控制面注册请求成功返回 authURL；日志中登录链接已脱敏。未完成登录批准，待用户在主力机授权后验收跨网络连接。
+
+## 16. 热更新动态 UI 扩展位（2026-12-28）
+
+- 目的：以后新增按钮、开关、文本或列表项时只推热更新模块 dex，不再重装底包。底包预留挂载点，模块声明控件，底包按声明动态渲染为与内置设置项一致的卡片。
+- 挂载点（`hotfix/HotMount.java`）：`main` 主页标题栏下方、设备列表上方；`set` 设置首页入口下方；`general_set` 通用设置页内置项下方；`tunnel_set` 隧道设置页运行日志入口下方、节点状态上方。模块缺失、未声明或声明异常时挂载点隐藏且不占位，页面与无模块时一致。
+- 声明方式：模块实现 `HotModule.uiItems(mountPoint, host)`，按挂载点返回 `HotUiItem` 清单。工厂方法：`button(id, title, subtitle, onClick)`、`listItem(...)`、`switchItem(id, title, subtitle, checked, onCheckedChange)`、`text(id, title, subtitle)`。回调经 `HotHost` 使用宿主能力：`toast`、`log`、模块私有持久化 `getBoolean/putBoolean/getString/putString`，以及 `context()` 转型为 Context 调用 Android API（模块编译需 android.jar，`scripts/hot-build.sh` 在设置 ANDROID_HOME 时自动加入）。控件文案由模块直接提供字符串，不走底包资源文件。
+- 接口版本化：`HotModule.API_VERSION=2`；版本 1 仅标记，版本 2 增加动态 UI。新增能力以默认方法追加，旧模块无需改动继续加载；模块以 `apiVersion()` 声明编写版本，加载日志同步记录。
+- 示例与空模块：`hotfix/module/` 示例模块标记 `hotfix-v2-ui`，在四个挂载点各声明一个控件；`hotfix/module-empty/` 空模块标记 `hotfix-empty`，不声明控件，用于验证动态控件消失。`scripts/hot-build.sh` 同时产出 `hotfix/module.dex` 与 `hotfix/module-empty.dex`，CI 产物一并附带。
+- 边界：全新页面类型（新 Activity）、新挂载点、Manifest、权限、资源文件与原生库改动仍需重装底包；已有挂载点内的控件增删改与回调逻辑只推 dex。

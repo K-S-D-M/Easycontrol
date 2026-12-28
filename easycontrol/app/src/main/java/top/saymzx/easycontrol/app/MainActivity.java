@@ -51,6 +51,11 @@ public class MainActivity extends AppCompatActivity {
         requestNecessaryPermissions();
         activityMainBinding = ActivityMainBinding.inflate(this.getLayoutInflater());
         setContentView(activityMainBinding.getRoot());
+        // 热更新动态 UI 挂载点（主页）：模块声明控件时才显示容器
+        if (top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
+                activityMainBinding.hotMountMain,
+                top.saymzx.easycontrol.app.hotfix.HotMount.MAIN) > 0)
+            activityMainBinding.hotMountMain.setVisibility(android.view.View.VISIBLE);
         // 设置设备列表适配器
         deviceListAdapter = new DeviceListAdapter(this);
         activityMainBinding.devicesList.setAdapter(deviceListAdapter);

@@ -72,6 +72,10 @@ public class GeneralSetActivity extends AppCompatActivity {
         activityGeneralSetBinding.setDisplay.addView(ViewTools.createTextCard(this,
                 getString(R.string.set_log),
                 () -> startActivity(new android.content.Intent(this, LogActivity.class))).getRoot());
+        // 热更新动态 UI 挂载点（通用设置）
+        top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
+                activityGeneralSetBinding.setDisplay,
+                top.saymzx.easycontrol.app.hotfix.HotMount.GENERAL_SET);
     }
 
     private void setButtonListener() {
