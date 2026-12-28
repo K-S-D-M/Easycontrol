@@ -51,13 +51,21 @@ func init() {
 }
 
 var (
-	mu       sync.Mutex
-	server   *tsnet.Server
-	callback EventCallback
-	state    = "stopped"
-	authURL  string
-	forwards = map[int]net.Listener{}
-	logQueue = make(chan string, 256)
+	mu        sync.Mutex
+	server    *tsnet.Server
+	callback  EventCallback
+	state     = "stopped"
+	authURL   string
+	lastError string
+	forwards  = map[int]net.Listener{}
+	logQueue  = make(chan string, 256)
+
+	// 阶段日志节流：相同行 60 秒内只回传一次（tsnet 登录提示约每
+	// 5 秒重复输出，不节流会刷满日志并挤掉真正的阶段信息）。
+	stageMu       sync.Mutex
+	lastStageMsg  string
+	lastStageAt   time.Time
+	stageSuppressed int
 )
 
 func init() {
@@ -93,6 +101,24 @@ func setState(s string) {
 }
 
 var authURLPattern = regexp.MustCompile(`https://login\.tailscale\.com/\S+`)
+var authKeyPattern = regexp.MustCompile(`tskey-[A-Za-z0-9\-]+`)
+
+// sanitizeLog 脱敏：登录链接与 auth key 属于凭据，永不进入日志。
+func sanitizeLog(msg string) string {
+	msg = authURLPattern.ReplaceAllString(msg, "[登录链接已脱敏]")
+	msg = authKeyPattern.ReplaceAllString(msg, "[auth key 已脱敏]")
+	return msg
+}
+
+func setLastError(err error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if err == nil {
+		lastError = ""
+	} else {
+		lastError = sanitizeLog(err.Error())
+	}
+}
 
 // reportAuthURL 记录登录链接并回调 Java 侧（去重）。
 func reportAuthURL(url string) {
@@ -114,10 +140,24 @@ func reportAuthURL(url string) {
 // stageLog 回传启动阶段日志到 Java 侧落盘。登录链接属于临时授权凭据，
 // 一律脱敏后再回传，日志文件只保留阶段信息。
 func stageLog(msg string) {
-	msg = authURLPattern.ReplaceAllString(msg, "[登录链接已脱敏]")
+	msg = sanitizeLog(msg)
 	if len(msg) > 500 {
 		msg = msg[:500] + "...(truncated)"
 	}
+	// 相同行节流：60 秒内重复只计数，下一次放行时标注抑制条数
+	stageMu.Lock()
+	if msg == lastStageMsg && time.Since(lastStageAt) < 60*time.Second {
+		stageSuppressed++
+		stageMu.Unlock()
+		return
+	}
+	lastStageMsg = msg
+	lastStageAt = time.Now()
+	if stageSuppressed > 0 {
+		msg = fmt.Sprintf("%s（此前 60 秒内相同日志已抑制 %d 条）", msg, stageSuppressed)
+		stageSuppressed = 0
+	}
+	stageMu.Unlock()
 	select {
 	case logQueue <- msg:
 	default:
@@ -199,6 +239,7 @@ func Start(stateDir, hostname, authKey string) error {
 	startErr := s.Start()
 	close(startDone)
 	if err := startErr; err != nil {
+		setLastError(err)
 		stageLog("阶段：后端启动失败，开始清理：" + err.Error())
 		cleanupAfterFailure(s)
 		return err
@@ -209,6 +250,7 @@ func Start(stateDir, hostname, authKey string) error {
 	// 交互登录时轮询状态获取登录链接，回调 Java 侧打开浏览器。
 	go pollAuthURL(ctx, s)
 	if _, err := s.Up(ctx); err != nil {
+		setLastError(err)
 		// 启动失败必须清理：关闭节点与全部转发、清空状态，
 		// 否则下一次 Start 会误报「节点已启动」且无法重试。
 		stageLog("阶段：入网失败，开始清理：" + err.Error())
@@ -219,6 +261,7 @@ func Start(stateDir, hostname, authKey string) error {
 	mu.Lock()
 	authURL = ""
 	mu.Unlock()
+	setLastError(nil)
 	stageLog("阶段：入网成功")
 	setState("running")
 	return nil
@@ -308,6 +351,29 @@ func Status() string {
 	return state
 }
 
+// Detail 返回节点状态详情（状态、自身私网地址、最近错误），
+// 供应用内日志页展示；不含登录链接与 auth key。
+func Detail() string {
+	mu.Lock()
+	s := server
+	st := state
+	le := lastError
+	mu.Unlock()
+	ips := ""
+	if s != nil {
+		v4, v6 := s.TailscaleIPs()
+		parts := []string{}
+		if v4.IsValid() {
+			parts = append(parts, v4.String())
+		}
+		if v6.IsValid() {
+			parts = append(parts, v6.String())
+		}
+		ips = strings.Join(parts, ", ")
+	}
+	return fmt.Sprintf("state=%s\nselfIPs=%s\nlastError=%s", st, ips, le)
+}
+
 // AuthURL 返回最近一次交互登录链接，无则为空串。
 func AuthURL() string {
 	mu.Lock()
@@ -361,12 +427,18 @@ func CloseForward(port int) {
 
 func proxyConn(s *tsnet.Server, client net.Conn, target string) {
 	defer client.Close()
+	// 拨号过程必须留日志：此前失败静默返回，Java 侧只看到连接超时，
+	// 无法区分对端未入网、端口未监听与中继不通。
+	stageLog("隧道拨号开始：目标 " + target)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	remote, err := s.Dial(ctx, "tcp", target)
 	cancel()
 	if err != nil {
+		setLastError(err)
+		stageLog("隧道拨号失败：目标 " + target + "，原因：" + err.Error())
 		return
 	}
+	stageLog("隧道拨号成功：目标 " + target)
 	defer remote.Close()
 	done := make(chan struct{}, 2)
 	go func() {

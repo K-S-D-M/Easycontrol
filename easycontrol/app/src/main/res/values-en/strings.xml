@@ -238,4 +238,12 @@
     <string name="set_connect_timeout_detail">0 = auto: 15s for LAN direct, 60s via tunnel</string>
     <string name="device_use_tunnel">Connect via tunnel</string>
     <string name="device_use_tunnel_detail">Connect through the embedded mesh tunnel; address is the peer private address. Enable the tunnel in settings first</string>
+    <string name="set_log">Runtime log</string>
+    <string name="set_log_detail">Node status and recent log; screenshot to report issues</string>
+    <string name="log_back">Back</string>
+    <string name="log_refresh">Refresh</string>
+    <string name="log_copy">Copy</string>
+    <string name="log_copied">Log copied</string>
+    <string name="log_loading">Reading log…</string>
+    <string name="log_empty">(no log yet)</string>
 </resources>

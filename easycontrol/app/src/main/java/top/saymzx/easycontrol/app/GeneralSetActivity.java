@@ -68,6 +68,10 @@ public class GeneralSetActivity extends AppCompatActivity {
                     AppData.setting.setEnableUSB(checked);
                     if (checked) AppData.myBroadcastReceiver.checkConnectedUsb();
                 }).getRoot());
+        // 运行日志入口
+        activityGeneralSetBinding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_log),
+                () -> startActivity(new android.content.Intent(this, LogActivity.class))).getRoot());
     }
 
     private void setButtonListener() {

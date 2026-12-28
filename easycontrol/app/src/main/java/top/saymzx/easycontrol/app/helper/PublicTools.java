@@ -132,18 +132,106 @@ public class PublicTools {
     }
 
     // 日志：同时写系统 logcat 与公共下载目录的 easycontrol.log，
-    // 用户在文件管理器「下载」中直接可见，也可经 ADB 读取，
-    // 不提供应用内导出界面。Android 10 及以上经 MediaStore 写入，
-    // 失败时回退应用外部文件目录。文件超过 1MB 时截断保留后半部分。
+    // 用户在文件管理器「下载」中直接可见，也可经 ADB 读取；
+    // 应用内「运行日志」页可直接查看尾部内容并截图反馈。
+    // Android 10 及以上经 MediaStore 写入，失败时回退应用外部文件目录。
+    // 文件超过 1MB 时轮转保留后半部分，避免无限增长。
     private static final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
     private static Uri logFileUri = null;
     private static long logBytesWritten = 0;
 
+    // 日志卫生：登录链接与 auth key 属于凭据，任何调用方传入都先脱敏，
+    // 确保永不写入日志文件与 logcat。
+    private static final Pattern LOGIN_URL_PATTERN =
+            Pattern.compile("https://login\\.tailscale\\.com/\\S+");
+    private static final Pattern AUTH_KEY_PATTERN =
+            Pattern.compile("tskey-[A-Za-z0-9\\-]+");
+
+    public static String sanitizeLog(String msg) {
+        if (msg == null) return "";
+        msg = LOGIN_URL_PATTERN.matcher(msg).replaceAll("[登录链接已脱敏]");
+        msg = AUTH_KEY_PATTERN.matcher(msg).replaceAll("[auth key 已脱敏]");
+        return msg;
+    }
+
+    // 相同行节流：同一 type+msg 在 60 秒内只落盘一次（如 tsnet 登录
+    // 提示约每 5 秒重复），抑制条数在下一次放行时标注。Toast 不受影响。
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> logThrottle =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String throttleLog(String type, String msg) {
+        String key = type + "\n" + msg;
+        long now = System.currentTimeMillis();
+        long[] rec = logThrottle.computeIfAbsent(key, k -> new long[]{0, 0});
+        synchronized (rec) {
+            if (now - rec[0] < 60_000) {
+                rec[1]++;
+                return null;
+            }
+            long suppressed = rec[1];
+            rec[0] = now;
+            rec[1] = 0;
+            return suppressed > 0
+                    ? msg + "（此前 60 秒内相同日志已抑制 " + suppressed + " 条）"
+                    : msg;
+        }
+    }
+
     public static void logToast(String type, String msg, boolean showToast) {
-        Log.e("Easycontrol_" + type, msg);
-        writeLogFile(type, msg);
-        if (showToast)
-            AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + msg, Toast.LENGTH_SHORT).show());
+        msg = sanitizeLog(msg);
+        String toWrite = throttleLog(type, msg);
+        if (toWrite != null) {
+            Log.e("Easycontrol_" + type, toWrite);
+            writeLogFile(type, toWrite);
+        }
+        if (showToast) {
+            String toastMsg = msg;
+            AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + toastMsg, Toast.LENGTH_SHORT).show());
+        }
+    }
+
+    // 读取日志文件尾部若干行，供应用内日志页展示；须在后台线程调用。
+    public static String readLogTail(int maxLines) {
+        try {
+            Context context = AppData.applicationContext;
+            byte[] all = null;
+            if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Uri uri = resolveLogFileUri(context);
+                if (uri != null) {
+                    try (java.io.InputStream in =
+                                 context.getContentResolver().openInputStream(uri)) {
+                        if (in != null) all = readAllBytesCompat(in);
+                    }
+                }
+            }
+            if (all == null && context != null) {
+                File dir = context.getExternalFilesDir(null);
+                if (dir != null) {
+                    File file = new File(dir, "easycontrol.log");
+                    if (file.isFile()) all = java.nio.file.Files.readAllBytes(file.toPath());
+                }
+            }
+            if (all == null || all.length == 0) return "";
+            String text = new String(all, java.nio.charset.StandardCharsets.UTF_8);
+            String[] lines = text.split("\n");
+            int from = Math.max(0, lines.length - maxLines);
+            StringBuilder sb = new StringBuilder();
+            for (int i = from; i < lines.length; i++) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(lines[i]);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static byte[] readAllBytesCompat(java.io.InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        return out.toByteArray();
     }
 
     private static Uri resolveLogFileUri(Context context) {
@@ -195,11 +283,33 @@ public class PublicTools {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     Uri uri = resolveLogFileUri(context);
                     if (uri != null) {
-                        // 超过 1MB 时清空重写，避免无限增长
-                        String mode = logBytesWritten > 1024 * 1024 ? "wt" : "wa";
-                        if ("wt".equals(mode)) logBytesWritten = 0;
+                        if (logBytesWritten > 1024 * 1024) {
+                            // 超过 1MB 时轮转：保留后半部分（按行对齐）再续写，
+                            // 避免无限增长且不丢失最近日志
+                            byte[] keep = new byte[0];
+                            try (java.io.InputStream in =
+                                         context.getContentResolver().openInputStream(uri)) {
+                                if (in != null) {
+                                    byte[] all = readAllBytesCompat(in);
+                                    int from = all.length / 2;
+                                    while (from < all.length && all[from] != '\n') from++;
+                                    if (from < all.length) from++;
+                                    keep = java.util.Arrays.copyOfRange(all, from, all.length);
+                                }
+                            } catch (Exception ignored) {
+                            }
+                            try (java.io.OutputStream out =
+                                         context.getContentResolver().openOutputStream(uri, "wt")) {
+                                if (out != null) {
+                                    out.write(keep);
+                                    out.write(bytes);
+                                    logBytesWritten = keep.length + bytes.length;
+                                    return;
+                                }
+                            }
+                        }
                         try (java.io.OutputStream out =
-                                     context.getContentResolver().openOutputStream(uri, mode)) {
+                                     context.getContentResolver().openOutputStream(uri, "wa")) {
                             if (out != null) {
                                 out.write(bytes);
                                 logBytesWritten += bytes.length;

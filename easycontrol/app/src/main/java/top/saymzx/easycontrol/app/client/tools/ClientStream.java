@@ -25,6 +25,8 @@ import top.saymzx.easycontrol.app.tunnel.TunnelManager;
 
 public class ClientStream {
     private volatile boolean isClose = false;
+    // 当前连接阶段，供超时与失败日志定位卡在哪一步
+    private volatile String connectStage = "初始化";
     private volatile boolean connectDirect = false;
     private Adb adb;
     private Socket mainSocket;
@@ -52,6 +54,14 @@ public class ClientStream {
 
     public ClientStream(Device device, MyInterface.MyFunctionBoolean handle) {
         timeoutDelay = resolveTimeoutDelay(device);
+        boolean useTunnel = device.useTunnel && TunnelManager.isEnabled() && !device.isLinkDevice();
+        String dialMode = device.isLinkDevice() ? "USB 直连" : (useTunnel ? "经隧道" : "局域网直连");
+        String target = device.name + " " + device.address + ":" + device.adbPort
+                + "（服务端端口 " + device.serverPort + "）";
+        long connectStartAt = System.currentTimeMillis();
+        PublicTools.logToast("stream", "发起连接：方式=" + dialMode + "，目标=" + target
+                + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
+                + "，连接超时=" + (timeoutDelay / 1000) + " 秒", false);
         // 幂等保护：确保 handle 只被调用一次，避免超时后连接成功导致重复注册
         AtomicBoolean handleCalled = new AtomicBoolean(false);
         // 超时
@@ -60,6 +70,10 @@ public class ClientStream {
                 Thread.sleep(timeoutDelay);
                 // 仅在"连接未在时限内完成"时超时处理；连接已成功则绝不再 close，避免刚注册的会话被杀
                 if (handleCalled.compareAndSet(false, true)) {
+                    PublicTools.logToast("stream", "连接失败[超时]：方式=" + dialMode + "，目标=" + target
+                            + "，卡在阶段=" + connectStage
+                            + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
+                            + "，已等待 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒", false);
                     PublicTools.logToast("stream", AppData.applicationContext.getString(R.string.toast_timeout), true);
                     handle.run(false);
                     if (connectThread != null) connectThread.interrupt();
@@ -74,21 +88,51 @@ public class ClientStream {
             try {
                 // 隧道模式先确保节点入网（含交互登录，独立计时），
                 // 节点就绪后才启动连接超时，避免登录耗时误触发连接超时
-                if (device.useTunnel && TunnelManager.isEnabled() && !device.isLinkDevice())
+                if (useTunnel) {
+                    connectStage = "等待隧道节点入网";
                     TunnelManager.ensureStarted();
+                    PublicTools.logToast("stream", "隧道节点已入网，开始拨号：目标=" + target, false);
+                }
                 timeOutThread.start();
+                connectStage = "连接被控端 ADB";
                 adb = AdbTools.connectADB(device);
+                PublicTools.logToast("stream", "ADB 已连接：方式=" + dialMode + "，目标=" + target, false);
+                connectStage = "启动被控端服务端";
                 startServer(device);
+                connectStage = "连接音视频流";
                 connectServer(device);
+                connectStage = "已连接";
+                PublicTools.logToast("stream", "连接成功：方式=" + dialMode + "，目标=" + target
+                        + "，耗时 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒", false);
                 if (handleCalled.compareAndSet(false, true)) handle.run(true);
             } catch (Exception e) {
-                PublicTools.logToast("stream", getConnectErrorMessage(e), true);
-                if (handleCalled.compareAndSet(false, true)) handle.run(false);
+                // 超时线程已处理时不再重复报失败，避免日志出现两条互相矛盾的结论
+                if (handleCalled.compareAndSet(false, true)) {
+                    PublicTools.logToast("stream", "连接失败[" + categorizeConnectError(e, useTunnel) + "]：方式="
+                            + dialMode + "，目标=" + target + "，阶段=" + connectStage
+                            + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
+                            + "，原因：" + e, false);
+                    PublicTools.logToast("stream", getConnectErrorMessage(e), true);
+                    handle.run(false);
+                }
             } finally {
                 timeOutThread.interrupt();
             }
         });
         connectThread.start();
+    }
+
+    // 连接失败分类：写入日志供定位，不再只有「超时」二字
+    private String categorizeConnectError(Exception e, boolean useTunnel) {
+        String msg = String.valueOf(e.getMessage());
+        if (useTunnel && !"running".equals(TunnelManager.status())) return "节点未入网";
+        if (e instanceof SocketTimeoutException) return "超时";
+        if (e instanceof ConnectException) return "连接拒绝（被控端端口未监听）";
+        if (e instanceof UnknownHostException) return "地址解析失败";
+        if (e instanceof NoRouteToHostException) return "地址不可达";
+        if (msg.contains("ADB连接失败")) return "ADB 握手被拒绝（未授权或未开启网络调试）";
+        if (msg.contains("隧道") || msg.contains("节点")) return "隧道节点异常";
+        return "其他";
     }
 
     // 连接失败提示：区分「网络不通」与「被设备拒绝(未开网络调试/未授权)」，便于用户定位原因
@@ -123,6 +167,8 @@ public class ClientStream {
                 + " startApp=" + device.startApp + " \n").getBytes()));
     }
 
+    private volatile Exception lastStreamError = null;
+
     // 连接Server
     private void connectServer(Device device) throws Exception {
         Thread.sleep(50);
@@ -145,8 +191,10 @@ public class ClientStream {
                     mainDataInputStream = new DataInputStream(mainSocket.getInputStream());
                     videoDataInputStream = new DataInputStream(videoSocket.getInputStream());
                     connectDirect = true;
+                    PublicTools.logToast("stream", "音视频流已直连：目标=" + device.address + ":" + device.serverPort, false);
                     return;
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    lastStreamError = e;
                     if (mainSocket != null) mainSocket.close();
                     if (videoSocket != null) videoSocket.close();
                     mainSocket = null;
@@ -160,18 +208,23 @@ public class ClientStream {
             }
         }
         // 直连失败尝试ADB中转
+        PublicTools.logToast("stream", "音视频流经 ADB 中转连接：目标服务端端口=" + device.serverPort
+                + (lastStreamError != null ? "，直连失败原因：" + lastStreamError : ""), false);
         for (int i = 0; i < reTry; i++) {
             try {
                 if (mainBufferStream == null) mainBufferStream = adb.tcpForward(device.serverPort);
                 // 为了减少adb同步阻塞的问题，此处分开音视频流
                 if (videoBufferStream == null)
                     videoBufferStream = adb.tcpForward(device.serverPort);
+                PublicTools.logToast("stream", "音视频流已连接（ADB 中转）：服务端端口=" + device.serverPort, false);
                 return;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                lastStreamError = e;
                 Thread.sleep(reTryTime);
             }
         }
-        throw new Exception(AppData.applicationContext.getString(R.string.toast_connect_server));
+        throw new Exception(AppData.applicationContext.getString(R.string.toast_connect_server)
+                + (lastStreamError != null ? "（" + lastStreamError + "）" : ""));
     }
 
     public String runShell(String cmd) throws Exception {

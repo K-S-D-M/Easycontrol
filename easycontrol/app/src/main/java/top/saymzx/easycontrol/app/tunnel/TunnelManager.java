@@ -34,6 +34,30 @@ public final class TunnelManager {
     }
 
     /**
+     * 节点状态详情（状态、自身私网地址、最近错误），供日志页展示。
+     * 内容经脱敏，不含登录链接与 auth key。
+     */
+    public static String detail() {
+        try {
+            String raw = Bridge.detail();
+            String state = status();
+            String selfIPs = "";
+            String lastError = "";
+            for (String line : raw.split("\n")) {
+                if (line.startsWith("selfIPs=")) selfIPs = line.substring(8);
+                else if (line.startsWith("lastError=")) lastError = line.substring(10);
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("节点状态：").append(state);
+            sb.append("\n自身私网地址：").append(selfIPs.isEmpty() ? "（未入网）" : selfIPs);
+            sb.append("\n最近错误：").append(lastError.isEmpty() ? "（无）" : PublicTools.sanitizeLog(lastError));
+            return sb.toString();
+        } catch (Throwable e) {
+            return "节点状态：" + status() + "\n自身私网地址：（不可用）\n最近错误：（不可用）";
+        }
+    }
+
+    /**
      * 确保节点已启动并入网；阻塞调用，须在后台线程执行。
      * 交互登录独立计时（Go 侧 10 分钟），不占用后续连接超时；
      * 并发调用者等待启动完成，等待上限与登录超时一致。
@@ -64,7 +88,10 @@ public final class TunnelManager {
             }
         }
         if ("running".equals(status())) return;
-        throw new Exception("隧道节点启动超时或失败，状态：" + status());
+        String st = status();
+        PublicTools.logToast("tunnel", "连接失败[节点未入网]：等待并发启动后节点仍未入网，状态=" + st
+                + ("waiting-login".equals(st) ? "（交互登录尚未批准）" : ""), false);
+        throw new Exception("隧道节点启动超时或失败，状态：" + st);
     }
 
     private static void startNode() throws Exception {
@@ -91,9 +118,18 @@ public final class TunnelManager {
         //noinspection ResultOfMethodCallIgnored
         stateDir.mkdirs();
         PublicTools.logToast("tunnel", "正在启动内嵌组网节点", false);
-        Bridge.start(stateDir.getAbsolutePath(),
-                AppData.setting.getTunnelHostname(),
-                AppData.setting.getTunnelAuthKey());
+        try {
+            Bridge.start(stateDir.getAbsolutePath(),
+                    AppData.setting.getTunnelHostname(),
+                    AppData.setting.getTunnelAuthKey());
+        } catch (Exception e) {
+            String st = status();
+            PublicTools.logToast("tunnel", "连接失败[节点未入网]：节点启动失败，状态=" + st
+                    + ("waiting-login".equals(st) || "stopped".equals(st)
+                            ? "（交互登录未在时限内批准或入网被拒）" : "")
+                    + "，原因：" + e.getMessage(), false);
+            throw e;
+        }
         PublicTools.logToast("tunnel", "内嵌组网节点已入网", false);
     }
 
@@ -109,9 +145,18 @@ public final class TunnelManager {
      * Java 侧连接 127.0.0.1:该端口即等价于连接被控端私网 ADB 端口。
      */
     public static int forward(String address, int port) throws Exception {
+        PublicTools.logToast("tunnel", "隧道转发准备：目标=" + address + ":" + port
+                + "，节点状态=" + status(), false);
         ensureStarted();
-        long localPort = Bridge.forward(address + ":" + port);
-        PublicTools.logToast("tunnel", "本地转发已建立 -> 被控端 ADB 端口 " + port, false);
-        return (int) localPort;
+        try {
+            long localPort = Bridge.forward(address + ":" + port);
+            PublicTools.logToast("tunnel", "本地转发已建立：127.0.0.1:" + localPort
+                    + " -> " + address + ":" + port + "，节点状态=" + status(), false);
+            return (int) localPort;
+        } catch (Exception e) {
+            PublicTools.logToast("tunnel", "连接失败[隧道转发]：目标=" + address + ":" + port
+                    + "，节点状态=" + status() + "，原因：" + e.getMessage(), false);
+            throw e;
+        }
     }
 }

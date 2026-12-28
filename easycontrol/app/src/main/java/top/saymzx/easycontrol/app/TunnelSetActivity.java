@@ -79,6 +79,10 @@ public class TunnelSetActivity extends AppCompatActivity {
                         handler.post(this::refreshStatus);
                     }).start();
                 }).getRoot());
+        // 运行日志入口：截图即可反馈，无需发送日志文件
+        binding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_log),
+                () -> startActivity(new android.content.Intent(this, LogActivity.class))).getRoot());
         // 节点状态
         statusView = new android.widget.TextView(this);
         statusView.setPadding(48, 32, 48, 32);

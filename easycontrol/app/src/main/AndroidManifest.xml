@@ -54,6 +54,9 @@
             android:name=".TunnelSetActivity"
             android:exported="false" />
         <activity
+            android:name=".LogActivity"
+            android:exported="false" />
+        <activity
             android:name=".IpActivity"
             android:exported="false" />
         <activity
