@@ -68,10 +68,7 @@ public class GeneralSetActivity extends AppCompatActivity {
                     AppData.setting.setEnableUSB(checked);
                     if (checked) AppData.myBroadcastReceiver.checkConnectedUsb();
                 }).getRoot());
-        // 运行日志入口
-        activityGeneralSetBinding.setDisplay.addView(ViewTools.createTextCard(this,
-                getString(R.string.set_log),
-                () -> startActivity(new android.content.Intent(this, LogActivity.class))).getRoot());
+        // 运行日志入口已移至设置首页首项，此处不再重复放置
         // 热更新动态 UI 挂载点（通用设置）
         top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
                 activityGeneralSetBinding.setDisplay,

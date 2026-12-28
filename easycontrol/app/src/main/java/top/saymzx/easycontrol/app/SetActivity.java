@@ -29,6 +29,8 @@ public class SetActivity extends AppCompatActivity {
 
     // 设置默认值
     private void drawUi() {
+        // 运行日志入口：设置首页首项，打开设置即可查看，无需进入下级页面
+        activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_log), () -> startActivity(new Intent(this, LogActivity.class))).getRoot());
         // 通用设置入口
         activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_general), () -> startActivity(new Intent(this, GeneralSetActivity.class))).getRoot());
         // 内嵌组网隧道设置入口
