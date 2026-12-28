@@ -3,6 +3,7 @@ package top.saymzx.easycontrol.app.helper;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.DisplayMetrics;
