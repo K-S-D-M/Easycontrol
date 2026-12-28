@@ -198,11 +198,30 @@ func Start(stateDir, hostname, authKey, proxy string) error {
 		_ = os.Setenv("HTTPS_PROXY", proxy)
 		_ = os.Setenv("HTTP_PROXY", proxy)
 		_ = os.Setenv("NO_PROXY", "localhost,127.0.0.1")
-		stageLog("阶段：节点经本地代理连接控制面与 DERP 中继，代理=" + proxy)
+		// CONNECT 代理以域名为目标，controlplane 等域名由代理端解析，
+		// 绕开本地解析器在系统 VPN（TUN）环境下解析超时的问题
+		// （K90 实测 TryLogin fetch control key 解析超时、bootstrap
+		// 兜底又因 IPv6 无路由失败）。
+		stageLog("阶段：节点经本地代理连接控制面与 DERP 中继，代理=" + proxy +
+			"，域名由代理端解析")
 	} else {
 		_ = os.Unsetenv("HTTPS_PROXY")
 		_ = os.Unsetenv("HTTP_PROXY")
-		stageLog("阶段：节点直连控制面与 DERP 中继（未使用代理）")
+		stageLog("阶段：节点直连控制面与 DERP 中继（未使用代理），域名由本地解析")
+		// 直连时先做一次解析诊断并记录路径与结果，定位解析超时类故障
+		go func() {
+			lookupAt := time.Now()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			addrs, err := net.DefaultResolver.LookupHost(ctx, "controlplane.tailscale.com")
+			if err != nil {
+				stageLog(fmt.Sprintf("阶段：本地解析 controlplane.tailscale.com 失败（耗时 %d 毫秒）：%s",
+					time.Since(lookupAt).Milliseconds(), err.Error()))
+			} else {
+				stageLog(fmt.Sprintf("阶段：本地解析 controlplane.tailscale.com 成功（耗时 %d 毫秒，结果 %s）",
+					time.Since(lookupAt).Milliseconds(), strings.Join(addrs, ",")))
+			}
+		}()
 	}
 	// Android 应用进程无 HOME、缓存与临时目录环境，logpolicy 找不到
 	// 日志状态存放位置会 panic（no safe place found to store log
