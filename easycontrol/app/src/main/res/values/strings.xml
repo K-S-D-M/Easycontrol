@@ -234,6 +234,8 @@
     <string name="set_tunnel_starting">正在启动节点…</string>
     <string name="set_tunnel_failed">节点启动失败：</string>
     <string name="set_tunnel_status">节点状态：</string>
+    <string name="set_tunnel_running">节点已入网（点此检查）</string>
+    <string name="set_tunnel_waiting">等待登录批准…</string>
     <string name="set_connect_timeout">连接超时（秒）</string>
     <string name="set_connect_timeout_detail">0 为自动：局域网直连 15 秒，经隧道连接 60 秒</string>
     <string name="device_use_tunnel">经隧道连接</string>

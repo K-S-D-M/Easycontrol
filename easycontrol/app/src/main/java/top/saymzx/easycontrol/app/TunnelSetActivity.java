@@ -27,6 +27,7 @@ public class TunnelSetActivity extends AppCompatActivity {
     private ActivityGeneralSetBinding binding;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private android.widget.TextView statusView;
+    private android.widget.TextView startView;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -49,6 +50,12 @@ public class TunnelSetActivity extends AppCompatActivity {
                     if (!checked) TunnelManager.stop();
                     refreshStatus();
                 }).getRoot());
+        // 节点状态常驻显示在总开关下方：状态、私网地址与最近错误随轮询自动刷新
+        statusView = new android.widget.TextView(this);
+        statusView.setPadding(0, 24, 0, 24);
+        statusView.setTextSize(16);
+        statusView.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.onCardBackground));
+        binding.setDisplay.addView(statusView);
         // 登录密钥输入
         binding.setDisplay.addView(ViewTools.createTextCard(this,
                 getString(R.string.set_tunnel_auth_key), this::editAuthKey).getRoot());
@@ -68,7 +75,7 @@ public class TunnelSetActivity extends AppCompatActivity {
                 String.valueOf(AppData.setting.getConnectTimeoutSec()), timeoutAdapter,
                 value -> AppData.setting.setConnectTimeoutSec(Integer.parseInt(value))).getRoot());
         // 启动节点
-        binding.setDisplay.addView(ViewTools.createTextCard(this,
+        top.saymzx.easycontrol.app.databinding.ItemTextBinding startCard = ViewTools.createTextCard(this,
                 getString(R.string.set_tunnel_start), () -> {
                     Toast.makeText(this, R.string.set_tunnel_starting, Toast.LENGTH_SHORT).show();
                     new Thread(() -> {
@@ -81,7 +88,9 @@ public class TunnelSetActivity extends AppCompatActivity {
                         }
                         handler.post(this::refreshStatus);
                     }).start();
-                }).getRoot());
+                });
+        startView = startCard.text;
+        binding.setDisplay.addView(startCard.getRoot());
         // 运行日志入口：截图即可反馈，无需发送日志文件
         binding.setDisplay.addView(ViewTools.createTextCard(this,
                 getString(R.string.set_log),
@@ -90,23 +99,33 @@ public class TunnelSetActivity extends AppCompatActivity {
         top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
                 binding.setDisplay,
                 top.saymzx.easycontrol.app.hotfix.HotMount.TUNNEL_SET);
-        // 节点状态
-        statusView = new android.widget.TextView(this);
-        statusView.setPadding(48, 32, 48, 32);
-        statusView.setTextSize(16);
-        // 使用主题主文字色，避免深色背景下默认颜色过暗看不清
-        android.util.TypedValue tv = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.textColorPrimary, tv, true);
-        statusView.setTextColor(tv.data);
-        binding.setDisplay.addView(statusView);
         refreshStatus();
     }
 
     private void refreshStatus() {
+        String state = TunnelManager.status();
         if (statusView != null)
-            statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status()
+            statusView.setText(TunnelManager.detail()
                     + "\n" + getString(R.string.set_tunnel_proxy) + "：" + TunnelManager.proxySummary()
                     + "\n热更新模块：" + top.saymzx.easycontrol.app.hotfix.HotModuleLoader.marker(this));
+        if (startView != null) {
+            int textRes;
+            switch (state) {
+                case "running":
+                    textRes = R.string.set_tunnel_running;
+                    break;
+                case "starting":
+                    textRes = R.string.set_tunnel_starting;
+                    break;
+                case "waiting-login":
+                    textRes = R.string.set_tunnel_waiting;
+                    break;
+                default:
+                    textRes = R.string.set_tunnel_start;
+                    break;
+            }
+            startView.setText(textRes);
+        }
     }
 
     private final Runnable statusRefresher = new Runnable() {
