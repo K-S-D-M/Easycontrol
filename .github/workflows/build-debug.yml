@@ -5,6 +5,9 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,3 +42,13 @@ jobs:
             easycontrol/app/build/outputs/apk/debug/*.apk
             hotfix/module.dex
             hotfix/module-empty.dex
+            hotfix/module.json
+      - name: 发布热更新模块到预发布 hotfix
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view hotfix >/dev/null 2>&1 || \
+            gh release create hotfix --prerelease --title "热更新模块（滚动）" \
+              --notes "应用内热更新拉取通道：module.dex 与 module.json 由 CI 覆盖更新，设置页「检查热更新」拉取。"
+          gh release upload hotfix hotfix/module.dex hotfix/module.json --clobber

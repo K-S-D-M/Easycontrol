@@ -256,4 +256,18 @@
     <string name="log_clear">Clear</string>
     <string name="log_clear_confirm">Clear all runtime logs?</string>
     <string name="log_cleared">Log cleared</string>
+    <string name="hotfix_check">Check hot update</string>
+    <string name="hotfix_checking">Checking hot update…</string>
+    <string name="hotfix_latest">Hot update is up to date, marker: %1$s</string>
+    <string name="hotfix_api_too_new">Module API version %1$d exceeds base support %2$d; install a new base package first</string>
+    <string name="hotfix_available_title">Hot update available</string>
+    <string name="hotfix_available_msg">Current marker: %1$s\nAvailable marker: %2$s\nDownloaded module is verified and trial-loaded; on failure the old module is kept. Takes effect after restart.</string>
+    <string name="hotfix_download">Download</string>
+    <string name="hotfix_downloading">Downloading hot update module…</string>
+    <string name="hotfix_done_title">Hot update ready</string>
+    <string name="hotfix_done_msg">Module %1$s verified; restart the app to apply.</string>
+    <string name="hotfix_restart_now">Restart now</string>
+    <string name="hotfix_restart_later">Later</string>
+    <string name="hotfix_check_failed">Hot update check failed: %1$s</string>
+    <string name="hotfix_download_failed">Hot update download failed, old module kept: %1$s</string>
 </resources>

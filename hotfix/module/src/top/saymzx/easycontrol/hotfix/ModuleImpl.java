@@ -16,7 +16,7 @@ import top.saymzx.easycontrol.app.hotfix.HotUiItem;
 public class ModuleImpl implements HotModule {
     @Override
     public String marker() {
-        return "hotfix-v2-ui";
+        return "hotfix-v3-pull";
     }
 
     @Override

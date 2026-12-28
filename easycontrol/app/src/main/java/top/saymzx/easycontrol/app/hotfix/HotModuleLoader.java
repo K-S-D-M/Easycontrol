@@ -31,6 +31,25 @@ public final class HotModuleLoader {
                 PublicTools.logToast("hotfix", "未发现热更新模块，使用内置逻辑", false);
                 return null;
             }
+            module = tryLoad(context, dex);
+            if (module == null) {
+                // 新模块加载失败时回滚上一版备份
+                File bak = new File(dir, "module.dex.bak");
+                if (bak.isFile()) {
+                    PublicTools.logToast("hotfix", "热更新模块加载失败，回滚备份模块", false);
+                    module = tryLoad(context, bak);
+                }
+            }
+            return module;
+        } catch (Throwable e) {
+            PublicTools.logToast("hotfix", "热更新模块加载失败，回退内置逻辑：" + e, false);
+            module = null;
+        }
+        return module;
+    }
+
+    private static HotModule tryLoad(Context context, File dex) {
+        try {
             File opt = new File(context.getCacheDir(), "hotfix-opt");
             //noinspection ResultOfMethodCallIgnored
             opt.mkdirs();
@@ -38,15 +57,16 @@ public final class HotModuleLoader {
                     opt.getAbsolutePath(), null, context.getClassLoader());
             Class<?> cls = Class.forName(
                     "top.saymzx.easycontrol.hotfix.ModuleImpl", true, loader);
-            module = (HotModule) cls.getDeclaredConstructor().newInstance();
-            PublicTools.logToast("hotfix", "热更新模块已加载，标记：" + module.marker()
-                    + "，接口版本：" + module.apiVersion()
+            HotModule loaded = (HotModule) cls.getDeclaredConstructor().newInstance();
+            PublicTools.logToast("hotfix", "热更新模块已加载，标记：" + loaded.marker()
+                    + "，接口版本：" + loaded.apiVersion()
                     + "（底包支持 " + HotModule.API_VERSION + "）", false);
+            return loaded;
         } catch (Throwable e) {
-            PublicTools.logToast("hotfix", "热更新模块加载失败，回退内置逻辑：" + e, false);
-            module = null;
+            PublicTools.logToast("hotfix", "热更新模块加载失败：" + dex.getName()
+                    + "：" + e, false);
+            return null;
         }
-        return module;
     }
 
     public static String marker(Context context) {

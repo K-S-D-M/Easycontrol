@@ -33,3 +33,13 @@ build_module() {
 
 build_module hotfix/module/src hotfix/module.dex module
 build_module hotfix/module-empty/src hotfix/module-empty.dex module-empty
+
+# 生成热更新清单 module.json：应用内检查更新时比对标记并校验 SHA-256
+MARKER=$(grep -o 'return "[^"]*";' hotfix/module/src/top/saymzx/easycontrol/hotfix/ModuleImpl.java | head -1 | sed 's/return "//;s/";//')
+API_VERSION=$(grep -A1 'public int apiVersion' hotfix/module/src/top/saymzx/easycontrol/hotfix/ModuleImpl.java | grep -o '[0-9]\+' | head -1)
+SHA256=$(sha256sum hotfix/module.dex | cut -d' ' -f1)
+SIZE=$(stat -c%s hotfix/module.dex)
+cat > hotfix/module.json <<EOF
+{"marker":"$MARKER","apiVersion":${API_VERSION:-1},"sha256":"$SHA256","size":$SIZE}
+EOF
+echo "已生成 hotfix/module.json（标记 $MARKER）"

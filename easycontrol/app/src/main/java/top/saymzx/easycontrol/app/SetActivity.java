@@ -35,6 +35,12 @@ public class SetActivity extends AppCompatActivity {
         activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_general), () -> startActivity(new Intent(this, GeneralSetActivity.class))).getRoot());
         // 内嵌组网隧道设置入口
         activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this, getString(R.string.set_tunnel), () -> startActivity(new Intent(this, TunnelSetActivity.class))).getRoot());
+        // 检查热更新入口（仅测试包）：应用内拉取模块 dex，免装包更新逻辑
+        if (BuildConfig.ENABLE_DEBUG_FEATURE)
+            activitySetBinding.setDisplay.addView(ViewTools.createTextCard(this,
+                    getString(R.string.hotfix_check) + "（"
+                            + top.saymzx.easycontrol.app.hotfix.HotModuleLoader.marker(this) + "）",
+                    () -> top.saymzx.easycontrol.app.hotfix.HotUpdateManager.check(this)).getRoot());
         // 热更新动态 UI 挂载点（设置首页）
         top.saymzx.easycontrol.app.hotfix.HotUiRenderer.render(this,
                 activitySetBinding.setDisplay,
