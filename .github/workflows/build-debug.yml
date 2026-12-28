@@ -31,13 +31,22 @@ jobs:
       - name: 构建 debug APK
         working-directory: easycontrol
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: 测试包文件名加日期与构建号
+        run: |
+          cd easycontrol/app/build/outputs/apk/debug
+          DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          for f in *.apk; do
+            VER=$(echo "$f" | sed -E 's/.*_v([0-9.]+)_.*/\1/')
+            mv "$f" "Yikong-Yuji_v${VER}_${DATE}-${{ github.run_number }}.apk"
+          done
+          ls -l *.apk
       - name: 构建热更新模块 dex
         run: |
           D8=$(find "$ANDROID_HOME/build-tools" -name d8 | sort | tail -1)
           D8="$D8" bash scripts/hot-build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: easycontrol-debug-apk
+          name: easycontrol-debug-apk-${{ github.run_number }}
           path: |
             easycontrol/app/build/outputs/apk/debug/*.apk
             hotfix/module.dex
