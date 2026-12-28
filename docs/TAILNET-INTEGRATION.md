@@ -180,3 +180,9 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 根因判断：Android 无 `/etc/resolv.conf`，Go cgo 解析器解析控制面域名挂起，后端停在 profile 迁移之后、进入登录流程之前；同时状态轮询经 LocalClient 与 `Up` 并发触发 `doInit`，且 tsnet 内部日志在持有 ipn 锁时同步回调 Java 写文件，均有阻塞后端风险。
 - 修复（提交 `5aa5901`）：桥接包 `init` 设置 `GODEBUG=netdns=go` 强制纯 Go 解析器；`Start` 先显式 `s.Start()` 再启动状态轮询与 `s.Up`；阶段日志改为队列异步回传，队列满丢弃不阻塞；状态轮询单次超时 5 秒。
 - 构建：CI 52189642831 成功，预发布 `test-20261228b`。真机验证待补：SP300 装包后启动节点应进入 `waiting-login` 并弹出浏览器，日志无登录链接原文，失败可重试。验证时 SP300 休眠离线，未能完成装机实测。
+
+## 14. arm64 精简包与 SP300 实测（2026-12-28）
+
+- 构建精简为 arm64 单架构：`tailnet/build-aar.sh` gomobile 目标只保留 `android/arm64`，`easycontrol/app/build.gradle` 第 15 行 `abiFilters` 只保留 `arm64-v8a`（提交 `236805c`）。CI 52192058198 成功，debug 包由约 81MB 降至 38MB，预发布 `test-20261228c`。
+- SP300 分片推送安装成功（MD5 一致），启动正常，热更新标记 `hotfix-v1` 仍生效。
+- 节点登录仍未越过挂起：阶段日志在 Engine created 后报 DNS 解析走 `[::1]:53` 被拒绝并尝试 bootstrap，随后停在 `pm: migrating "ipn-android" profile to new format`，等待约 2 分钟无 `waiting-login`、无浏览器弹出，日志无登录链接原文。纯 Go 解析器未解决，DNS 服务器地址注入为下一步排查方向。
