@@ -39,10 +39,14 @@ type EventCallback interface {
 }
 
 func init() {
-	// Android 无 /etc/resolv.conf，cgo 解析器解析控制面域名会挂起，
-	// 节点停在 profile migrate 后无法进入登录流程。强制纯 Go 解析器，
-	// 与其他 Android tsnet 集成项目的做法一致。
-	_ = os.Setenv("GODEBUG", "netdns=go")
+	// DNS 解析走 cgo/bionic：gomobile 为 android+cgo 构建，Go 在
+	// Android 上强制 cgo 解析器，经 bionic getaddrinfo 访问系统
+	// dnsproxyd，获得系统每网络 DNS 配置（官方 Tailscale 应用同路）。
+	// 切勿设置 GODEBUG=netdns=go：纯 Go 解析器在 Android 无
+	// /etc/resolv.conf 可读，默认向 [::1]:53 查询被拒绝，节点停在
+	// profile migrate 后无法进入登录流程（2026-12-28 SP300 实测）。
+	// androiddns 的自动安装仅覆盖无 cgo 构建，此处不适用。
+	_ = os.Unsetenv("GODEBUG")
 }
 
 var (
