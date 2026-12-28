@@ -124,6 +124,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (isFinishing())
+            top.saymzx.easycontrol.app.helper.AppLog.i("app", "应用退出");
         myBroadcastReceiver.unRegister(this);
         AppData.mainActivity = null;
         super.onDestroy();

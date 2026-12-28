@@ -17,17 +17,22 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import top.saymzx.easycontrol.app.helper.AppLog;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 import top.saymzx.easycontrol.app.tunnel.TunnelManager;
 
 /**
- * 运行日志页：显示节点状态详情与日志文件尾部内容，
- * 用户截图即可反馈问题，无需再发送日志文件。
+ * 运行日志页：全应用统一日志，顶部为节点状态详情，下方为日志尾部，
+ * 支持按模块与级别筛选；用户截图即可反馈问题，无需再发送日志文件。
  * 日志内容已脱敏，不含登录链接与 auth key。
  */
 public class LogActivity extends AppCompatActivity {
-    private static final int MAX_LINES = 300;
+    private static final int MAX_LINES = 500;
+    // 筛选：0 全部，1 组网（tunnel），2 连接（stream），3 仅错误（ERROR）
+    private int filter = 0;
+    private String rawTail = "";
+    private final java.util.List<Button> filterButtons = new java.util.ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView detailView;
     private TextView logView;
@@ -91,7 +96,31 @@ public class LogActivity extends AppCompatActivity {
         copy.setText(R.string.log_copy);
         copy.setOnClickListener(v -> copyLog());
         buttonRow.addView(copy);
+        Button clear = new Button(this);
+        clear.setText(R.string.log_clear);
+        clear.setOnClickListener(v -> confirmClear());
+        buttonRow.addView(clear);
         root.addView(buttonRow);
+
+        // 筛选按钮：全部 / 组网 / 连接 / 仅错误
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        int[] filterNames = {R.string.log_filter_all, R.string.log_filter_tunnel,
+                R.string.log_filter_stream, R.string.log_filter_error};
+        for (int i = 0; i < filterNames.length; i++) {
+            final int index = i;
+            Button button = new Button(this);
+            button.setText(filterNames[i]);
+            button.setOnClickListener(v -> {
+                filter = index;
+                updateFilterButtons();
+                applyFilter();
+            });
+            filterButtons.add(button);
+            filterRow.addView(button);
+        }
+        root.addView(filterRow);
+        updateFilterButtons();
 
         // 日志正文：等宽小字、可滚动、可选中
         scrollView = new ScrollView(this);
@@ -111,14 +140,52 @@ public class LogActivity extends AppCompatActivity {
         detailView.setText(TunnelManager.detail());
         logView.setText(R.string.log_loading);
         new Thread(() -> {
-            String tail = PublicTools.readLogTail(MAX_LINES);
-            handler.post(() -> {
-                logView.setText(tail.isEmpty()
-                        ? getString(R.string.log_empty) : tail);
-                // 滚到最底部，最新日志在截图中可见
-                scrollView.post(() -> scrollView.fullScroll(ScrollView.FOCUS_DOWN));
-            });
+            rawTail = PublicTools.readLogTail(MAX_LINES);
+            handler.post(this::applyFilter);
         }).start();
+    }
+
+    private void updateFilterButtons() {
+        for (int i = 0; i < filterButtons.size(); i++)
+            filterButtons.get(i).setAlpha(i == filter ? 1f : 0.5f);
+    }
+
+    private void applyFilter() {
+        String shown;
+        if (rawTail.isEmpty()) {
+            shown = getString(R.string.log_empty);
+        } else if (filter == 0) {
+            shown = rawTail;
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (String line : rawTail.split("\n")) {
+                boolean match;
+                if (filter == 1) match = line.contains(" [tunnel] ");
+                else if (filter == 2) match = line.contains(" [stream] ");
+                else match = line.contains(" ERROR ");
+                if (match) {
+                    if (sb.length() > 0) sb.append("\n");
+                    sb.append(line);
+                }
+            }
+            shown = sb.length() == 0 ? getString(R.string.log_empty) : sb.toString();
+        }
+        logView.setText(shown);
+        // 滚到最底部，最新日志在截图中可见
+        scrollView.post(() -> scrollView.fullScroll(ScrollView.FOCUS_DOWN));
+    }
+
+    private void confirmClear() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.log_clear)
+                .setMessage(R.string.log_clear_confirm)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    AppLog.clear();
+                    Toast.makeText(this, R.string.log_cleared, Toast.LENGTH_SHORT).show();
+                    handler.postDelayed(this::refresh, 300);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void copyLog() {

@@ -55,6 +55,9 @@ public class TunnelSetActivity extends AppCompatActivity {
         // 节点名输入
         binding.setDisplay.addView(ViewTools.createTextCard(this,
                 getString(R.string.set_tunnel_hostname), this::editHostname).getRoot());
+        // 代理地址：节点连接控制面与 DERP 中继时使用，默认自动探测本地代理
+        binding.setDisplay.addView(ViewTools.createTextCard(this,
+                getString(R.string.set_tunnel_proxy), this::editProxy).getRoot());
         // 连接超时（秒），0 为自动：直连 15 秒、隧道 60 秒
         List<String> timeoutList = new ArrayList<>();
         timeoutList.add("0");
@@ -102,6 +105,7 @@ public class TunnelSetActivity extends AppCompatActivity {
     private void refreshStatus() {
         if (statusView != null)
             statusView.setText(getString(R.string.set_tunnel_status) + TunnelManager.status()
+                    + "\n" + getString(R.string.set_tunnel_proxy) + "：" + TunnelManager.proxySummary()
                     + "\n热更新模块：" + top.saymzx.easycontrol.app.hotfix.HotModuleLoader.marker(this));
     }
 
@@ -137,6 +141,23 @@ public class TunnelSetActivity extends AppCompatActivity {
                 .setView(edit)
                 .setPositiveButton(android.R.string.ok, (d, w) ->
                         AppData.setting.setTunnelAuthKey(edit.getText().toString().trim()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void editProxy() {
+        EditText edit = new EditText(this);
+        edit.setText(AppData.setting.getTunnelProxy());
+        edit.setHint(R.string.set_tunnel_proxy_hint);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.set_tunnel_proxy)
+                .setMessage(R.string.set_tunnel_proxy_detail)
+                .setView(edit)
+                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                    String value = edit.getText().toString().trim();
+                    AppData.setting.setTunnelProxy(value.isEmpty() ? "auto" : value);
+                    refreshStatus();
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }

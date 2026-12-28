@@ -246,4 +246,14 @@
     <string name="log_copied">Log copied</string>
     <string name="log_loading">Reading log…</string>
     <string name="log_empty">(no log yet)</string>
+    <string name="set_tunnel_proxy">Proxy address</string>
+    <string name="set_tunnel_proxy_detail">Local proxy used by the node to reach the control plane and DERP relays. auto probes 127.0.0.1:7890 (FlClash mixed port), off means direct, or enter host:port. Restart the node to apply</string>
+    <string name="set_tunnel_proxy_hint">auto / off / host:port</string>
+    <string name="log_filter_all">All</string>
+    <string name="log_filter_tunnel">Tunnel</string>
+    <string name="log_filter_stream">Connect</string>
+    <string name="log_filter_error">Errors</string>
+    <string name="log_clear">Clear</string>
+    <string name="log_clear_confirm">Clear all runtime logs?</string>
+    <string name="log_cleared">Log cleared</string>
 </resources>

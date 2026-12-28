@@ -1,16 +1,11 @@
 package top.saymzx.easycontrol.app.helper;
 
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Environment;
-import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.util.Pair;
 import android.view.Display;
 import android.widget.Toast;
@@ -131,206 +126,47 @@ public class PublicTools {
         }
     }
 
-    // 日志：同时写系统 logcat 与公共下载目录的 easycontrol.log，
-    // 用户在文件管理器「下载」中直接可见，也可经 ADB 读取；
-    // 应用内「运行日志」页可直接查看尾部内容并截图反馈。
-    // Android 10 及以上经 MediaStore 写入，失败时回退应用外部文件目录。
-    // 文件超过 1MB 时轮转保留后半部分，避免无限增长。
-    private static final ExecutorService logExecutor = Executors.newSingleThreadExecutor();
-    private static Uri logFileUri = null;
-    private static long logBytesWritten = 0;
-
-    // 日志卫生：登录链接与 auth key 属于凭据，任何调用方传入都先脱敏，
-    // 确保永不写入日志文件与 logcat。
-    private static final Pattern LOGIN_URL_PATTERN =
-            Pattern.compile("https://login\\.tailscale\\.com/\\S+");
-    private static final Pattern AUTH_KEY_PATTERN =
-            Pattern.compile("tskey-[A-Za-z0-9\\-]+");
-
+    // 日志已统一到 AppLog（全应用单一日志文件，格式：时间 级别 [标签] 内容）。
+    // 本方法保留为兼容入口：旧调用点的 type 归一为模块标签，级别按内容推断，
+    // 关键路径（连接、节点）已改用 AppLog 显式级别。Toast 行为不变。
     public static String sanitizeLog(String msg) {
-        if (msg == null) return "";
-        msg = LOGIN_URL_PATTERN.matcher(msg).replaceAll("[登录链接已脱敏]");
-        msg = AUTH_KEY_PATTERN.matcher(msg).replaceAll("[auth key 已脱敏]");
-        return msg;
+        return AppLog.sanitize(msg);
     }
 
-    // 相同行节流：同一 type+msg 在 60 秒内只落盘一次（如 tsnet 登录
-    // 提示约每 5 秒重复），抑制条数在下一次放行时标注。Toast 不受影响。
-    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> logThrottle =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static String throttleLog(String type, String msg) {
-        String key = type + "\n" + msg;
-        long now = System.currentTimeMillis();
-        long[] rec = logThrottle.computeIfAbsent(key, k -> new long[]{0, 0});
-        synchronized (rec) {
-            if (now - rec[0] < 60_000) {
-                rec[1]++;
-                return null;
-            }
-            long suppressed = rec[1];
-            rec[0] = now;
-            rec[1] = 0;
-            return suppressed > 0
-                    ? msg + "（此前 60 秒内相同日志已抑制 " + suppressed + " 条）"
-                    : msg;
+    private static String normalizeTag(String type) {
+        switch (type) {
+            case "tunnel-stage":
+                return "tunnel";
+            case "Client":
+                return "client";
+            case "FullActivity":
+            case "SmallView":
+                return "ui";
+            default:
+                return type.toLowerCase(java.util.Locale.US);
         }
+    }
+
+    private static int inferLevel(String msg) {
+        if (msg.contains("失败") || msg.contains("ERR") || msg.contains("error"))
+            return AppLog.ERROR;
+        if (msg.contains("超时") || msg.contains("未发现"))
+            return AppLog.WARN;
+        return AppLog.INFO;
     }
 
     public static void logToast(String type, String msg, boolean showToast) {
-        msg = sanitizeLog(msg);
-        String toWrite = throttleLog(type, msg);
-        if (toWrite != null) {
-            Log.e("Easycontrol_" + type, toWrite);
-            writeLogFile(type, toWrite);
-        }
+        String clean = AppLog.sanitize(msg);
+        AppLog.log(inferLevel(clean), normalizeTag(type), clean);
         if (showToast) {
-            String toastMsg = msg;
-            AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + toastMsg, Toast.LENGTH_SHORT).show());
+            AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext,
+                    type + ":" + clean, Toast.LENGTH_SHORT).show());
         }
     }
 
-    // 读取日志文件尾部若干行，供应用内日志页展示；须在后台线程调用。
+    // 读取统一日志尾部若干行，供应用内日志页展示；须在后台线程调用。
     public static String readLogTail(int maxLines) {
-        try {
-            Context context = AppData.applicationContext;
-            byte[] all = null;
-            if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                Uri uri = resolveLogFileUri(context);
-                if (uri != null) {
-                    try (java.io.InputStream in =
-                                 context.getContentResolver().openInputStream(uri)) {
-                        if (in != null) all = readAllBytesCompat(in);
-                    }
-                }
-            }
-            if (all == null && context != null) {
-                File dir = context.getExternalFilesDir(null);
-                if (dir != null) {
-                    File file = new File(dir, "easycontrol.log");
-                    if (file.isFile()) all = java.nio.file.Files.readAllBytes(file.toPath());
-                }
-            }
-            if (all == null || all.length == 0) return "";
-            String text = new String(all, java.nio.charset.StandardCharsets.UTF_8);
-            String[] lines = text.split("\n");
-            int from = Math.max(0, lines.length - maxLines);
-            StringBuilder sb = new StringBuilder();
-            for (int i = from; i < lines.length; i++) {
-                if (sb.length() > 0) sb.append("\n");
-                sb.append(lines[i]);
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private static byte[] readAllBytesCompat(java.io.InputStream in) throws IOException {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-        return out.toByteArray();
-    }
-
-    private static Uri resolveLogFileUri(Context context) {
-        if (logFileUri != null) return logFileUri;
-        android.content.ContentResolver resolver = context.getContentResolver();
-        // 先按文件名查找已有日志并复用同一条目，避免每次进程重启都新建
-        // 导致 MediaStore 自动改名为 easycontrol.log (1).txt 等重名文件。
-        // RELATIVE_PATH 的存储形式各版本不一（Download 与 Download/），
-        // 故只按文件名查询，再校验路径前缀。
-        String[] projection = {MediaStore.Downloads._ID, MediaStore.Downloads.RELATIVE_PATH,
-                MediaStore.Downloads.SIZE};
-        String selection = MediaStore.Downloads.DISPLAY_NAME + "=?";
-        String[] args = {"easycontrol.log"};
-        try (android.database.Cursor cursor = resolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI, projection, selection, args, null)) {
-            if (cursor != null) {
-                while (cursor.moveToNext()) {
-                    String rel = cursor.getString(1);
-                    if (rel != null && rel.startsWith(Environment.DIRECTORY_DOWNLOADS)) {
-                        logFileUri = Uri.withAppendedPath(
-                                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                                String.valueOf(cursor.getLong(0)));
-                        // 以已有文件大小初始化计数，滚动截断跨进程一致
-                        logBytesWritten = cursor.getLong(2);
-                        return logFileUri;
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.Downloads.DISPLAY_NAME, "easycontrol.log");
-        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
-        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-        logFileUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-        return logFileUri;
-    }
-
-    private static void writeLogFile(String type, String msg) {
-        if (AppData.applicationContext == null) return;
-        String text = msg.length() > 2000 ? msg.substring(0, 2000) + "...(truncated)" : msg;
-        logExecutor.execute(() -> {
-            String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",
-                    java.util.Locale.US).format(new java.util.Date())
-                    + " [" + type + "] " + text + "\n";
-            byte[] bytes = line.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            try {
-                Context context = AppData.applicationContext;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Uri uri = resolveLogFileUri(context);
-                    if (uri != null) {
-                        if (logBytesWritten > 1024 * 1024) {
-                            // 超过 1MB 时轮转：保留后半部分（按行对齐）再续写，
-                            // 避免无限增长且不丢失最近日志
-                            byte[] keep = new byte[0];
-                            try (java.io.InputStream in =
-                                         context.getContentResolver().openInputStream(uri)) {
-                                if (in != null) {
-                                    byte[] all = readAllBytesCompat(in);
-                                    int from = all.length / 2;
-                                    while (from < all.length && all[from] != '\n') from++;
-                                    if (from < all.length) from++;
-                                    keep = java.util.Arrays.copyOfRange(all, from, all.length);
-                                }
-                            } catch (Exception ignored) {
-                            }
-                            try (java.io.OutputStream out =
-                                         context.getContentResolver().openOutputStream(uri, "wt")) {
-                                if (out != null) {
-                                    out.write(keep);
-                                    out.write(bytes);
-                                    logBytesWritten = keep.length + bytes.length;
-                                    return;
-                                }
-                            }
-                        }
-                        try (java.io.OutputStream out =
-                                     context.getContentResolver().openOutputStream(uri, "wa")) {
-                            if (out != null) {
-                                out.write(bytes);
-                                logBytesWritten += bytes.length;
-                                return;
-                            }
-                        }
-                    }
-                }
-                File dir = context.getExternalFilesDir(null);
-                if (dir == null) return;
-                File file = new File(dir, "easycontrol.log");
-                if (file.length() > 1024 * 1024) {
-                    byte[] all = java.nio.file.Files.readAllBytes(file.toPath());
-                    java.nio.file.Files.write(file.toPath(),
-                            java.util.Arrays.copyOfRange(all, all.length / 2, all.length));
-                }
-                java.nio.file.Files.write(file.toPath(), bytes,
-                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-            } catch (Exception ignored) {
-            }
-        });
+        return AppLog.readTail(maxLines);
     }
 
     // 获取密钥文件

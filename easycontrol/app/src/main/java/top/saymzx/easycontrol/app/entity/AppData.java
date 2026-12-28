@@ -13,6 +13,7 @@ import top.saymzx.easycontrol.app.MainActivity;
 import top.saymzx.easycontrol.app.adb.AdbKeyPair;
 import top.saymzx.easycontrol.app.helper.DbHelper;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
+import top.saymzx.easycontrol.app.helper.AppLog;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
 public class AppData {
@@ -49,6 +50,17 @@ public class AppData {
         windowManager = (WindowManager) applicationContext.getSystemService(Context.WINDOW_SERVICE);
         sensorManager = (SensorManager) applicationContext.getSystemService(Context.SENSOR_SERVICE);
         setting = new Setting(applicationContext.getSharedPreferences("setting", Context.MODE_PRIVATE));
+        // 全应用统一日志：初始化（含未捕获异常落盘）并记录启动
+        AppLog.init(applicationContext);
+        String version = "";
+        try {
+            version = applicationContext.getPackageManager()
+                    .getPackageInfo(applicationContext.getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        AppLog.i("app", "应用启动，版本=" + version
+                + "，系统=Android " + android.os.Build.VERSION.RELEASE
+                + "（API " + android.os.Build.VERSION.SDK_INT + "）");
         // 读取密钥
         keyPair = PublicTools.readAdbKeyPair();
     }

@@ -21,6 +21,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.helper.AppLog;
 import top.saymzx.easycontrol.app.tunnel.TunnelManager;
 
 public class ClientStream {
@@ -59,9 +60,9 @@ public class ClientStream {
         String target = device.name + " " + device.address + ":" + device.adbPort
                 + "（服务端端口 " + device.serverPort + "）";
         long connectStartAt = System.currentTimeMillis();
-        PublicTools.logToast("stream", "发起连接：方式=" + dialMode + "，目标=" + target
+        AppLog.i("stream", "发起连接：方式=" + dialMode + "，目标=" + target
                 + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
-                + "，连接超时=" + (timeoutDelay / 1000) + " 秒", false);
+                + "，连接超时=" + (timeoutDelay / 1000) + " 秒");
         // 幂等保护：确保 handle 只被调用一次，避免超时后连接成功导致重复注册
         AtomicBoolean handleCalled = new AtomicBoolean(false);
         // 超时
@@ -70,10 +71,10 @@ public class ClientStream {
                 Thread.sleep(timeoutDelay);
                 // 仅在"连接未在时限内完成"时超时处理；连接已成功则绝不再 close，避免刚注册的会话被杀
                 if (handleCalled.compareAndSet(false, true)) {
-                    PublicTools.logToast("stream", "连接失败[超时]：方式=" + dialMode + "，目标=" + target
+                    AppLog.e("stream", "连接失败[超时]：方式=" + dialMode + "，目标=" + target
                             + "，卡在阶段=" + connectStage
                             + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
-                            + "，已等待 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒", false);
+                            + "，已等待 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒");
                     PublicTools.logToast("stream", AppData.applicationContext.getString(R.string.toast_timeout), true);
                     handle.run(false);
                     if (connectThread != null) connectThread.interrupt();
@@ -91,27 +92,27 @@ public class ClientStream {
                 if (useTunnel) {
                     connectStage = "等待隧道节点入网";
                     TunnelManager.ensureStarted();
-                    PublicTools.logToast("stream", "隧道节点已入网，开始拨号：目标=" + target, false);
+                    AppLog.i("stream", "隧道节点已入网，开始拨号：目标=" + target);
                 }
                 timeOutThread.start();
                 connectStage = "连接被控端 ADB";
                 adb = AdbTools.connectADB(device);
-                PublicTools.logToast("stream", "ADB 已连接：方式=" + dialMode + "，目标=" + target, false);
+                AppLog.i("stream", "ADB 已连接：方式=" + dialMode + "，目标=" + target);
                 connectStage = "启动被控端服务端";
                 startServer(device);
                 connectStage = "连接音视频流";
                 connectServer(device);
                 connectStage = "已连接";
-                PublicTools.logToast("stream", "连接成功：方式=" + dialMode + "，目标=" + target
-                        + "，耗时 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒", false);
+                AppLog.i("stream", "连接成功：方式=" + dialMode + "，目标=" + target
+                        + "，耗时 " + ((System.currentTimeMillis() - connectStartAt) / 1000) + " 秒");
                 if (handleCalled.compareAndSet(false, true)) handle.run(true);
             } catch (Exception e) {
                 // 超时线程已处理时不再重复报失败，避免日志出现两条互相矛盾的结论
                 if (handleCalled.compareAndSet(false, true)) {
-                    PublicTools.logToast("stream", "连接失败[" + categorizeConnectError(e, useTunnel) + "]：方式="
+                    AppLog.e("stream", "连接失败[" + categorizeConnectError(e, useTunnel) + "]：方式="
                             + dialMode + "，目标=" + target + "，阶段=" + connectStage
                             + "，节点状态=" + (useTunnel ? TunnelManager.status() : "不适用")
-                            + "，原因：" + e, false);
+                            + "，原因：" + e);
                     PublicTools.logToast("stream", getConnectErrorMessage(e), true);
                     handle.run(false);
                 }

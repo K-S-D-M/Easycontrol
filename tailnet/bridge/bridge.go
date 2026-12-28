@@ -52,6 +52,7 @@ func init() {
 
 var (
 	mu        sync.Mutex
+	startAt   time.Time
 	server    *tsnet.Server
 	callback  EventCallback
 	state     = "stopped"
@@ -129,7 +130,10 @@ func reportAuthURL(url string) {
 	cb := callback
 	mu.Unlock()
 	if changed {
-		stageLog("阶段：已获取交互登录链接，等待用户在浏览器授权")
+		mu.Lock()
+		elapsed := time.Since(startAt).Milliseconds()
+		mu.Unlock()
+		stageLog(fmt.Sprintf("阶段：已获取交互登录链接（启动后 %d 毫秒），等待用户在浏览器授权", elapsed))
 		setState("waiting-login")
 		if cb != nil {
 			cb.OnAuthURL(url)
@@ -177,9 +181,29 @@ func captureLog(format string, args ...any) {
 }
 
 // Start 启动内嵌节点。stateDir 为节点状态目录（应用私有目录），
-// hostname 为节点名，authKey 为空时走交互登录（链接经 OnAuthURL 回调）。
+// hostname 为节点名，authKey 为空时走交互登录（链接经 OnAuthURL 回调），
+// proxy 为本地代理地址（如 http://127.0.0.1:7890），为空时直连。
 // 本函数阻塞至节点入网或超时，Java 侧应在后台线程调用。
-func Start(stateDir, hostname, authKey string) error {
+func Start(stateDir, hostname, authKey, proxy string) error {
+	mu.Lock()
+	startAt = time.Now()
+	mu.Unlock()
+	// 代理：tsnet 控制面与 DERP 中继的 TCP 连接经 tshttpproxy 读取
+	// HTTPS_PROXY/HTTP_PROXY 环境变量走 HTTP CONNECT 代理。移动网络
+	// 直连 DERP 服务器 IP 常被拦截或超时（域名流量虽可被系统 VPN
+	// 捕获，IP 直连与 IPv6 仍会失败），经本地代理（如 FlClash 混合
+	// 端口）更稳定。注意环境变量可能被 tshttpproxy 缓存，运行中途
+	// 更改代理设置可能需重启应用才完全生效。
+	if proxy != "" {
+		_ = os.Setenv("HTTPS_PROXY", proxy)
+		_ = os.Setenv("HTTP_PROXY", proxy)
+		_ = os.Setenv("NO_PROXY", "localhost,127.0.0.1")
+		stageLog("阶段：节点经本地代理连接控制面与 DERP 中继，代理=" + proxy)
+	} else {
+		_ = os.Unsetenv("HTTPS_PROXY")
+		_ = os.Unsetenv("HTTP_PROXY")
+		stageLog("阶段：节点直连控制面与 DERP 中继（未使用代理）")
+	}
 	// Android 应用进程无 HOME、缓存与临时目录环境，logpolicy 找不到
 	// 日志状态存放位置会 panic（no safe place found to store log
 	// state），进程在 profile migrate 后直接崩溃。启动前把日志、
@@ -244,7 +268,8 @@ func Start(stateDir, hostname, authKey string) error {
 		cleanupAfterFailure(s)
 		return err
 	}
-	stageLog("阶段：后端启动完成，等待入网或交互登录")
+	stageLog(fmt.Sprintf("阶段：后端启动完成（耗时 %d 毫秒），等待入网或交互登录",
+		time.Since(startAt).Milliseconds()))
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	// 交互登录时轮询状态获取登录链接，回调 Java 侧打开浏览器。
@@ -253,7 +278,8 @@ func Start(stateDir, hostname, authKey string) error {
 		setLastError(err)
 		// 启动失败必须清理：关闭节点与全部转发、清空状态，
 		// 否则下一次 Start 会误报「节点已启动」且无法重试。
-		stageLog("阶段：入网失败，开始清理：" + err.Error())
+		stageLog(fmt.Sprintf("阶段：入网失败（耗时 %d 毫秒），开始清理：%s",
+			time.Since(startAt).Milliseconds(), err.Error()))
 		cleanupAfterFailure(s)
 		stageLog("阶段：清理完成，状态回 stopped，可重新启动")
 		return err
@@ -262,7 +288,12 @@ func Start(stateDir, hostname, authKey string) error {
 	authURL = ""
 	mu.Unlock()
 	setLastError(nil)
-	stageLog("阶段：入网成功")
+	path := "直连"
+	if proxy != "" {
+		path = "经本地代理 " + proxy
+	}
+	stageLog(fmt.Sprintf("阶段：入网成功（总耗时 %d 毫秒，成功路径：%s）",
+		time.Since(startAt).Milliseconds(), path))
 	setState("running")
 	return nil
 }

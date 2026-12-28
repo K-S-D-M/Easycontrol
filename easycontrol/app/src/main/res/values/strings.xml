@@ -246,4 +246,14 @@
     <string name="log_copied">日志已复制</string>
     <string name="log_loading">正在读取日志…</string>
     <string name="log_empty">（暂无日志）</string>
+    <string name="set_tunnel_proxy">代理地址</string>
+    <string name="set_tunnel_proxy_detail">节点连接控制面与 DERP 中继时使用的本地代理。auto 为自动探测 127.0.0.1:7890（FlClash 混合端口），off 为关闭直连，也可填写 host:port。更改后需重新启动节点生效</string>
+    <string name="set_tunnel_proxy_hint">auto / off / host:port</string>
+    <string name="log_filter_all">全部</string>
+    <string name="log_filter_tunnel">组网</string>
+    <string name="log_filter_stream">连接</string>
+    <string name="log_filter_error">仅错误</string>
+    <string name="log_clear">清空</string>
+    <string name="log_clear_confirm">确定清空全部运行日志吗？</string>
+    <string name="log_cleared">日志已清空</string>
 </resources>

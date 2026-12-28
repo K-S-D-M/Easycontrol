@@ -4,6 +4,8 @@ import android.content.SharedPreferences;
 
 import java.util.UUID;
 
+import top.saymzx.easycontrol.app.helper.AppLog;
+
 public final class Setting {
     private final SharedPreferences sharedPreferences;
 
@@ -16,6 +18,7 @@ public final class Setting {
     public void setLocale(String value) {
         editor.putString("locale", value);
         editor.apply();
+        AppLog.i("app", "设置变更：locale");
     }
 
     public boolean getAutoRotate() {
@@ -25,6 +28,7 @@ public final class Setting {
     public void setAutoRotate(boolean value) {
         editor.putBoolean("autoRotate", value);
         editor.apply();
+        AppLog.i("app", "设置变更：autoRotate");
     }
 
     public String getLocalUUID() {
@@ -43,6 +47,7 @@ public final class Setting {
     public void setShowReconnect(boolean value) {
         editor.putBoolean("showReconnect", value);
         editor.apply();
+        AppLog.i("app", "设置变更：showReconnect");
     }
 
     // 重连倒计时秒数
@@ -53,6 +58,7 @@ public final class Setting {
     public void setCountdownTime(String value) {
         editor.putString("countdownTime", value);
         editor.apply();
+        AppLog.i("app", "设置变更：countdownTime");
     }
 
     // 全屏拉伸填充
@@ -63,6 +69,7 @@ public final class Setting {
     public void setFillFull(boolean value) {
         editor.putBoolean("fillFull", value);
         editor.apply();
+        AppLog.i("app", "设置变更：fillFull");
     }
 
     // 沉浸式全屏
@@ -73,6 +80,7 @@ public final class Setting {
     public void setSetFullScreen(boolean value) {
         editor.putBoolean("setFullScreen", value);
         editor.apply();
+        AppLog.i("app", "设置变更：setFullScreen");
     }
 
     // 音频输出声道
@@ -83,6 +91,7 @@ public final class Setting {
     public void setAudioChannel(int value) {
         editor.putInt("audioChannel", value);
         editor.apply();
+        AppLog.i("app", "设置变更：audioChannel");
     }
 
     // 启用USB设备检测
@@ -93,6 +102,7 @@ public final class Setting {
     public void setEnableUSB(boolean value) {
         editor.putBoolean("enableUSB", value);
         editor.apply();
+        AppLog.i("app", "设置变更：enableUSB");
     }
 
     // 启用内嵌组网隧道（应用内用户态 Tailscale 节点）
@@ -103,6 +113,7 @@ public final class Setting {
     public void setTunnelEnabled(boolean value) {
         editor.putBoolean("tunnelEnabled", value);
         editor.apply();
+        AppLog.i("app", "设置变更：tunnelEnabled");
     }
 
     // 隧道节点登录密钥（auth key），为空时走交互登录
@@ -113,6 +124,7 @@ public final class Setting {
     public void setTunnelAuthKey(String value) {
         editor.putString("tunnelAuthKey", value);
         editor.apply();
+        AppLog.i("app", "设置变更：tunnelAuthKey");
     }
 
     // 隧道节点名
@@ -123,6 +135,21 @@ public final class Setting {
     public void setTunnelHostname(String value) {
         editor.putString("tunnelHostname", value);
         editor.apply();
+        AppLog.i("app", "设置变更：tunnelHostname");
+    }
+
+
+    // 隧道节点代理地址：auto 为自动探测 127.0.0.1:7890（FlClash 混合端口），
+    // off 为关闭（直连），也可填写 host:port。节点连接控制面与 DERP 中继时
+    // 经此代理，避免直连被网络拦截或超时。
+    public String getTunnelProxy() {
+        return sharedPreferences.getString("tunnelProxy", "auto");
+    }
+
+    public void setTunnelProxy(String value) {
+        editor.putString("tunnelProxy", value);
+        editor.apply();
+        AppLog.i("app", "设置变更：tunnelProxy");
     }
 
     // 连接超时秒数（设置项可调；隧道模式默认更长，见 ClientStream）
@@ -133,6 +160,7 @@ public final class Setting {
     public void setConnectTimeoutSec(int value) {
         editor.putInt("connectTimeoutSec", value);
         editor.apply();
+        AppLog.i("app", "设置变更：connectTimeoutSec");
     }
 
     public Setting(SharedPreferences sharedPreferences) {

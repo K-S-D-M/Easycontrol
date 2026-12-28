@@ -5,6 +5,7 @@ import android.content.Context;
 import java.io.File;
 
 import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.helper.AppLog;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.tailnet.bridge.Bridge;
 import top.saymzx.easycontrol.tailnet.bridge.EventCallback;
@@ -89,8 +90,8 @@ public final class TunnelManager {
         }
         if ("running".equals(status())) return;
         String st = status();
-        PublicTools.logToast("tunnel", "连接失败[节点未入网]：等待并发启动后节点仍未入网，状态=" + st
-                + ("waiting-login".equals(st) ? "（交互登录尚未批准）" : ""), false);
+        AppLog.e("tunnel", "连接失败[节点未入网]：等待并发启动后节点仍未入网，状态=" + st
+                + ("waiting-login".equals(st) ? "（交互登录尚未批准）" : ""));
         throw new Exception("隧道节点启动超时或失败，状态：" + st);
     }
 
@@ -106,31 +107,93 @@ public final class TunnelManager {
 
             @Override
             public void onState(String state) {
-                PublicTools.logToast("tunnel", "节点状态：" + state, false);
+                AppLog.i("tunnel", "节点状态：" + state);
             }
 
             @Override
             public void onLog(String msg) {
-                PublicTools.logToast("tunnel-stage", msg, false);
+                // Go 侧阶段日志统一归入 tunnel 标签：tsnet 原始行记 DEBUG，
+                // 阶段行记 INFO，失败类记 WARN，日志页可按级别筛选
+                if (msg.contains("失败") || msg.contains("error"))
+                    AppLog.w("tunnel", msg);
+                else if (msg.startsWith("tsnet:"))
+                    AppLog.d("tunnel", msg);
+                else
+                    AppLog.i("tunnel", msg);
             }
         });
         File stateDir = new File(context.getFilesDir(), "tailscale");
         //noinspection ResultOfMethodCallIgnored
         stateDir.mkdirs();
-        PublicTools.logToast("tunnel", "正在启动内嵌组网节点", false);
+        AppLog.i("tunnel", "正在启动内嵌组网节点");
         try {
             Bridge.start(stateDir.getAbsolutePath(),
                     AppData.setting.getTunnelHostname(),
-                    AppData.setting.getTunnelAuthKey());
+                    AppData.setting.getTunnelAuthKey(),
+                    resolveProxy());
         } catch (Exception e) {
             String st = status();
-            PublicTools.logToast("tunnel", "连接失败[节点未入网]：节点启动失败，状态=" + st
+            AppLog.e("tunnel", "连接失败[节点未入网]：节点启动失败，状态=" + st
                     + ("waiting-login".equals(st) || "stopped".equals(st)
                             ? "（交互登录未在时限内批准或入网被拒）" : "")
-                    + "，原因：" + e.getMessage(), false);
+                    + "，原因：" + e.getMessage());
             throw e;
         }
-        PublicTools.logToast("tunnel", "内嵌组网节点已入网", false);
+        AppLog.i("tunnel", "内嵌组网节点已入网");
+    }
+
+
+    /**
+     * 解析节点代理设置，返回代理地址（http://host:port）或空串（直连）。
+     * auto：探测 127.0.0.1:7890（FlClash 混合端口），可达则经代理，
+     * 不可达则直连；off：直连；其余按 host:port 或完整地址使用，
+     * 不可达时明确记录并回退直连，避免静默卡死。须在后台线程调用。
+     */
+    public static String resolveProxy() {
+        String setting = AppData.setting == null ? "auto" : AppData.setting.getTunnelProxy();
+        if (setting == null || setting.trim().isEmpty()) setting = "auto";
+        setting = setting.trim();
+        if ("off".equalsIgnoreCase(setting)) {
+            AppLog.i("tunnel", "代理设置：关闭，节点直连");
+            return "";
+        }
+        String hostPort = "auto".equalsIgnoreCase(setting) ? "127.0.0.1:7890" : setting;
+        hostPort = hostPort.replaceFirst("^https?://", "").replaceAll("/+$", "");
+        if (probeProxy(hostPort)) {
+            AppLog.i("tunnel", "代理设置：" + setting + "，本地代理可达，经代理连接：" + hostPort);
+            return "http://" + hostPort;
+        }
+        if ("auto".equalsIgnoreCase(setting))
+            AppLog.i("tunnel", "代理设置：auto，未探测到本地代理（127.0.0.1:7890 不可达），节点直连");
+        else
+            AppLog.w("tunnel", "代理设置：" + setting + "，但代理不可达（" + hostPort
+                    + "），回退直连；请确认代理工具已启动或修改代理地址");
+        return "";
+    }
+
+    /** 代理设置摘要，供隧道设置页状态区显示。 */
+    public static String proxySummary() {
+        String setting = AppData.setting == null ? "auto" : AppData.setting.getTunnelProxy();
+        if (setting == null || setting.trim().isEmpty()) setting = "auto";
+        return setting.trim();
+    }
+
+    private static boolean probeProxy(String hostPort) {
+        int idx = hostPort.lastIndexOf(':');
+        if (idx <= 0) return false;
+        String host = hostPort.substring(0, idx);
+        int port;
+        try {
+            port = Integer.parseInt(hostPort.substring(idx + 1));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(host, port), 500);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static void stop() {
@@ -145,17 +208,17 @@ public final class TunnelManager {
      * Java 侧连接 127.0.0.1:该端口即等价于连接被控端私网 ADB 端口。
      */
     public static int forward(String address, int port) throws Exception {
-        PublicTools.logToast("tunnel", "隧道转发准备：目标=" + address + ":" + port
-                + "，节点状态=" + status(), false);
+        AppLog.i("tunnel", "隧道转发准备：目标=" + address + ":" + port
+                + "，节点状态=" + status());
         ensureStarted();
         try {
             long localPort = Bridge.forward(address + ":" + port);
-            PublicTools.logToast("tunnel", "本地转发已建立：127.0.0.1:" + localPort
-                    + " -> " + address + ":" + port + "，节点状态=" + status(), false);
+            AppLog.i("tunnel", "本地转发已建立：127.0.0.1:" + localPort
+                    + " -> " + address + ":" + port + "，节点状态=" + status());
             return (int) localPort;
         } catch (Exception e) {
-            PublicTools.logToast("tunnel", "连接失败[隧道转发]：目标=" + address + ":" + port
-                    + "，节点状态=" + status() + "，原因：" + e.getMessage(), false);
+            AppLog.e("tunnel", "连接失败[隧道转发]：目标=" + address + ":" + port
+                    + "，节点状态=" + status() + "，原因：" + e.getMessage());
             throw e;
         }
     }
