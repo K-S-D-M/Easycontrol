@@ -361,18 +361,34 @@ func acceptInbound(ln net.Listener, port int) {
 				return
 			}
 			defer local.Close()
-			done := make(chan struct{}, 2)
-			go func() {
-				io.Copy(local, client)
-				done <- struct{}{}
-			}()
-			go func() {
-				io.Copy(client, local)
-				done <- struct{}{}
-			}()
-			<-done
+			pipeBoth(client, local, fmt.Sprintf("入站转发端口 %d", port))
 		}()
 	}
+}
+
+// pipeBoth 双向转发并记录两方向字节数。任一方向结束时半关闭对端
+// 写方向，避免一端先关导致另一方向数据被截断；两方向都结束后
+// 记录字节数，便于区分连接未建立、授权等待与数据停滞。
+func pipeBoth(a, b net.Conn, label string) {
+	type result struct {
+		dir string
+		n   int64
+		err error
+	}
+	done := make(chan result, 2)
+	copyDir := func(dst, src net.Conn, dir string) {
+		n, err := io.Copy(dst, src)
+		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		done <- result{dir, n, err}
+	}
+	go copyDir(b, a, "入→本机")
+	go copyDir(a, b, "本机→入")
+	r1 := <-done
+	r2 := <-done
+	stageLog(fmt.Sprintf("%s结束：%s %d 字节，%s %d 字节",
+		label, r1.dir, r1.n, r2.dir, r2.n))
 }
 
 // closeInboundLocked 关闭全部入站监听，调用方须持有 mu。
@@ -558,14 +574,5 @@ func proxyConn(s *tsnet.Server, client net.Conn, target string) {
 	}
 	stageLog("隧道拨号成功：目标 " + target)
 	defer remote.Close()
-	done := make(chan struct{}, 2)
-	go func() {
-		io.Copy(remote, client)
-		done <- struct{}{}
-	}()
-	go func() {
-		io.Copy(client, remote)
-		done <- struct{}{}
-	}()
-	<-done
+	pipeBoth(client, remote, "隧道转发 "+target)
 }
