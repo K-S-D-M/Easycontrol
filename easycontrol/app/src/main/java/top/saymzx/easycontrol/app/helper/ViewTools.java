@@ -50,7 +50,8 @@ public class ViewTools {
     public static void setLocale(Activity context) {
         Resources resources = context.getResources();
         Configuration config = resources.getConfiguration();
-        String locale = AppData.setting.getLocale();
+        // 进程崩溃重启后直接恢复设置页时 setting 可能尚未初始化
+        String locale = AppData.setting == null ? "" : AppData.setting.getLocale();
         if (locale.equals("")) config.locale = Locale.getDefault();
         else if (locale.equals("en")) config.locale = Locale.ENGLISH;
         else if (locale.equals("zh")) config.locale = Locale.CHINESE;

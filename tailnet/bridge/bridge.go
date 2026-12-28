@@ -140,6 +140,14 @@ func captureLog(format string, args ...any) {
 // hostname 为节点名，authKey 为空时走交互登录（链接经 OnAuthURL 回调）。
 // 本函数阻塞至节点入网或超时，Java 侧应在后台线程调用。
 func Start(stateDir, hostname, authKey string) error {
+	// Android 应用进程无 HOME、缓存与临时目录环境，logpolicy 找不到
+	// 日志状态存放位置会 panic（no safe place found to store log
+	// state），进程在 profile migrate 后直接崩溃。启动前把日志、
+	// HOME 与临时目录全部指向应用私有状态目录。
+	_ = os.MkdirAll(stateDir, 0700)
+	_ = os.Setenv("TS_LOGS_DIR", stateDir)
+	_ = os.Setenv("HOME", stateDir)
+	_ = os.Setenv("TMPDIR", stateDir)
 	mu.Lock()
 	if server != nil {
 		mu.Unlock()
