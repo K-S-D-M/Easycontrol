@@ -111,6 +111,7 @@ public class LogActivity extends AppCompatActivity {
             final int index = i;
             Button button = new Button(this);
             button.setText(filterNames[i]);
+            button.setSingleLine(true);
             button.setOnClickListener(v -> {
                 filter = index;
                 updateFilterButtons();

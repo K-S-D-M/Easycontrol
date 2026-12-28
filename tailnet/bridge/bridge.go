@@ -101,7 +101,7 @@ func setState(s string) {
 	}
 }
 
-var authURLPattern = regexp.MustCompile(`https://login\.tailscale\.com/\S+`)
+var authURLPattern = regexp.MustCompile(`https://login\.tailsc\S*`)
 var authKeyPattern = regexp.MustCompile(`tskey-[A-Za-z0-9\-]+`)
 
 // sanitizeLog 脱敏：登录链接与 auth key 属于凭据，永不进入日志。

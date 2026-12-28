@@ -52,7 +52,7 @@ public final class AppLog {
     private static volatile boolean crashHandlerInstalled = false;
 
     private static final Pattern LOGIN_URL_PATTERN =
-            Pattern.compile("https://login\\.tailscale\\.com/\\S+");
+            Pattern.compile("https://login\\.tailsc\\S*");
     private static final Pattern AUTH_KEY_PATTERN =
             Pattern.compile("tskey-[A-Za-z0-9\\-]+");
 
