@@ -2,8 +2,14 @@ package top.saymzx.easycontrol.app.helper;
 
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
+import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.Log;
 
 import java.io.File;
@@ -13,6 +19,9 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -34,9 +43,11 @@ import java.util.regex.Pattern;
  * player/recorder/server/ui 等其余模块。
  *
  * 存储：应用专属外部文件目录 logs/easycontrol.log，单文件上限 1MB，
- * 轮转保留最近 3 份（easycontrol.log、.1、.2）。此前写公共下载目录
- * 是为方便取文件，现已有应用内「运行日志」页查看与复制，按标准做法
- * 改回应用专属目录，避免公共目录被其他应用读取。
+ * 轮转保留最近 3 份（easycontrol.log、.1、.2），总量上限 3MB。
+ * 此前写公共下载目录是为方便取文件，现已有应用内「运行日志」页
+ * 查看与复制，按标准做法改回应用专属目录，避免公共目录被其他
+ * 应用读取；启动时自动清理下载目录遗留的重名副本（只保留最新
+ * 1 份）与专属目录超份数、超总量的旧日志。
  *
  * 卫生：登录链接与 auth key 属于凭据，写入前统一脱敏，永不落盘；
  * 账号邮箱与公网 IP 端点同样脱敏，私网地址与 peer 短 ID 保留；
@@ -51,7 +62,14 @@ public final class AppLog {
 
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final int KEEP_FILES = 3;
+    private static final long MAX_TOTAL_BYTES = MAX_FILE_BYTES * KEEP_FILES;
+    // 公共下载目录遗留副本（旧版本写入）只保留最新 1 份供取用
+    private static final int KEEP_DOWNLOAD_COPIES = 1;
     private static final String FILE_NAME = "easycontrol.log";
+    // 下载目录重名副本形态：easycontrol.log、easycontrol.log.txt、
+    // easycontrol.log (1).txt、easycontrol.log.1 等
+    private static final Pattern DOWNLOAD_COPY_PATTERN = Pattern.compile(
+            "easycontrol\\.log( \\(\\d+\\))?(\\.txt|\\.\\d+)?");
 
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static volatile Context appContext;
@@ -93,6 +111,149 @@ public final class AppLog {
             });
         }
         logPreviousExit();
+        scheduleCleanup();
+    }
+
+    private static volatile boolean cleanupScheduled = false;
+
+    /** 启动清理（每进程一次，后台执行）：旧日志与下载目录重名副本。 */
+    private static void scheduleCleanup() {
+        if (cleanupScheduled || appContext == null) return;
+        cleanupScheduled = true;
+        executor.execute(() -> {
+            int removed = cleanupAppLogDir() + cleanupDownloadCopies();
+            if (removed > 0) {
+                i("app", "日志自动清理完成：删除旧日志与重名副本 " + removed + " 份");
+            }
+        });
+    }
+
+    /**
+     * 应用专属日志目录清理：删除超出保留份数的轮转文件与未知后缀
+     * 残留；总量超过上限时从最旧轮转文件起删除（当前文件不删）。
+     *
+     * @return 删除文件数
+     */
+    private static int cleanupAppLogDir() {
+        int removed = 0;
+        try {
+            File dir = logDir();
+            if (dir == null) return 0;
+            File[] files = dir.listFiles();
+            if (files == null) return 0;
+            List<File> kept = new ArrayList<>();
+            for (File file : files) {
+                if (!file.isFile() || !file.getName().startsWith(FILE_NAME)) continue;
+                String suffix = file.getName().substring(FILE_NAME.length());
+                boolean valid = suffix.isEmpty();
+                if (!valid && suffix.matches("\\.\\d+")) {
+                    int index = Integer.parseInt(suffix.substring(1));
+                    valid = index >= 1 && index < KEEP_FILES;
+                }
+                if (valid) {
+                    kept.add(file);
+                } else if (file.delete()) {
+                    removed++;
+                }
+            }
+            long total = 0;
+            for (File file : kept) total += file.length();
+            if (total > MAX_TOTAL_BYTES) {
+                // 最旧优先：轮转序号大者更旧，当前文件排最后且不删
+                kept.sort(Comparator.comparingLong(AppLog::rotationIndex).reversed());
+                for (File file : kept) {
+                    if (total <= MAX_TOTAL_BYTES) break;
+                    if (file.getName().equals(FILE_NAME)) continue;
+                    long length = file.length();
+                    if (file.delete()) {
+                        total -= length;
+                        removed++;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return removed;
+    }
+
+    private static long rotationIndex(File file) {
+        String suffix = file.getName().substring(FILE_NAME.length());
+        if (suffix.isEmpty()) return 0;
+        try {
+            return Long.parseLong(suffix.substring(1));
+        } catch (NumberFormatException e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /**
+     * 公共下载目录遗留副本清理：旧版本把日志写到下载目录，
+     * MediaStore 重名自动生成「easycontrol.log (1).txt」等副本，
+     * 只保留最新 1 份，其余删除。优先经 MediaStore 删除本应用
+     * 条目（无需存储权限），再以直接文件方式兜底。
+     *
+     * @return 删除文件数
+     */
+    private static int cleanupDownloadCopies() {
+        int removed = cleanupDownloadCopiesViaMediaStore();
+        removed += cleanupDownloadCopiesViaFiles();
+        return removed;
+    }
+
+    private static int cleanupDownloadCopiesViaMediaStore() {
+        if (Build.VERSION.SDK_INT < 29 || appContext == null) return 0;
+        int removed = 0;
+        try {
+            ContentResolver resolver = appContext.getContentResolver();
+            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            String[] projection = {
+                    MediaStore.Downloads._ID,
+                    MediaStore.Downloads.DISPLAY_NAME,
+                    MediaStore.Downloads.DATE_MODIFIED};
+            List<long[]> entries = new ArrayList<>(); // {id, dateModified}
+            try (Cursor cursor = resolver.query(collection, projection,
+                    MediaStore.Downloads.DISPLAY_NAME + " LIKE ?",
+                    new String[]{FILE_NAME + "%"}, null)) {
+                if (cursor == null) return 0;
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(1);
+                    if (name == null
+                            || !DOWNLOAD_COPY_PATTERN.matcher(name).matches()) {
+                        continue;
+                    }
+                    entries.add(new long[]{cursor.getLong(0), cursor.getLong(2)});
+                }
+            }
+            entries.sort(Comparator.comparingLong((long[] e) -> e[1]).reversed());
+            for (int i = KEEP_DOWNLOAD_COPIES; i < entries.size(); i++) {
+                Uri uri = ContentUris.withAppendedId(collection, entries.get(i)[0]);
+                try {
+                    if (resolver.delete(uri, null, null) > 0) removed++;
+                } catch (Throwable ignored) {
+                    // 非本应用条目或系统拒绝时跳过，不打扰用户授权
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return removed;
+    }
+
+    private static int cleanupDownloadCopiesViaFiles() {
+        int removed = 0;
+        try {
+            File downloads = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS);
+            File[] files = downloads == null ? null : downloads.listFiles(
+                    (dir, name) -> DOWNLOAD_COPY_PATTERN.matcher(name).matches());
+            if (files == null || files.length <= KEEP_DOWNLOAD_COPIES) return 0;
+            Arrays.sort(files,
+                    Comparator.comparingLong(File::lastModified).reversed());
+            for (int i = KEEP_DOWNLOAD_COPIES; i < files.length; i++) {
+                if (files[i].delete()) removed++;
+            }
+        } catch (Throwable ignored) {
+        }
+        return removed;
     }
 
     private static volatile boolean exitInfoLogged = false;
