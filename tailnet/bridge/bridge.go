@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -164,9 +165,32 @@ func Start(stateDir, hostname, authKey string) error {
 	}
 	stageLog(fmt.Sprintf("阶段：创建节点完成，开始入网（登录超时 %d 秒，交互登录=%v）",
 		int(timeout.Seconds()), authKey == ""))
+	// 启动看门狗：后端启动 20 秒未返回时把 goroutine 栈写入阶段日志，
+	// 定位停在 profile migrate 之后的阻塞点（SP300 实测 s.Start 不返回）。
+	startDone := make(chan struct{})
+	go func() {
+		select {
+		case <-startDone:
+		case <-time.After(20 * time.Second):
+			buf := make([]byte, 64*1024)
+			n := runtime.Stack(buf, true)
+			stack := string(buf[:n])
+			stageLog("阶段：后端启动超过 20 秒未返回，goroutine 栈如下")
+			for len(stack) > 0 {
+				chunk := stack
+				if len(chunk) > 450 {
+					chunk = stack[:450]
+				}
+				stageLog("栈：" + chunk)
+				stack = stack[len(chunk):]
+			}
+		}
+	}()
 	// 先显式启动后端再轮询：轮询经 LocalClient 触发 Start 会与
 	// Up 并发进入 doInit，Android 上曾表现为停在 profile migrate。
-	if err := s.Start(); err != nil {
+	startErr := s.Start()
+	close(startDone)
+	if err := startErr; err != nil {
 		stageLog("阶段：后端启动失败，开始清理：" + err.Error())
 		cleanupAfterFailure(s)
 		return err
