@@ -186,3 +186,10 @@ v5.0 至 v5.2 的多数变更面向桌面客户端（FFmpeg、SDL、UHID 键盘�
 - 构建精简为 arm64 单架构：`tailnet/build-aar.sh` gomobile 目标只保留 `android/arm64`，`easycontrol/app/build.gradle` 第 15 行 `abiFilters` 只保留 `arm64-v8a`（提交 `236805c`）。CI 52192058198 成功，debug 包由约 81MB 降至 38MB，预发布 `test-20261228c`。
 - SP300 分片推送安装成功（MD5 一致），启动正常，热更新标记 `hotfix-v1` 仍生效。
 - 节点登录仍未越过挂起：阶段日志在 Engine created 后报 DNS 解析走 `[::1]:53` 被拒绝并尝试 bootstrap，随后停在 `pm: migrating "ipn-android" profile to new format`，等待约 2 分钟无 `waiting-login`、无浏览器弹出，日志无登录链接原文。纯 Go 解析器未解决，DNS 服务器地址注入为下一步排查方向。
+
+## 15. 节点登录挂起真根因与修复（2026-12-28）
+
+- 现象复盘：节点停在 `pm: migrating "ipn-android" profile to new format` 并非挂起，而是进程随即崩溃重启，日志文件只记录到崩溃前一行。logcat 原文：`panic: no safe place found to store log state`，SIGABRT。Android 应用进程无 HOME、缓存与临时目录环境，logpolicy 找不到日志状态存放位置而 panic。
+- DNS 侧结论：gomobile 为 android+cgo 构建，解析应走 cgo/bionic 系统 dnsproxyd；此前强制 `GODEBUG=netdns=go` 反而切到无 `/etc/resolv.conf` 的纯 Go 解析器，默认向 `[::1]:53` 查询被拒绝。已移除强制纯 Go（提交 `7718eb5`，`tailnet/bridge/bridge.go` 第 42 行起注释说明）。
+- 修复（提交 `32215ed`）：`Start` 启动前把 `TS_LOGS_DIR`、`HOME`、`TMPDIR` 指向应用私有状态目录；附带修复崩溃重启后设置页 `ViewTools.setLocale` 空指针。另加启动看门狗（提交 `c927a2f`）：后端启动 20 秒未返回时记录 goroutine 栈。
+- 真机验证（SP300，arm64 精简包分片安装）：节点越过 profile migrate，后端状态 `NeedsLogin`，进入 `waiting-login`，浏览器自动弹出 Tailscale 登录页，控制面注册请求成功返回 authURL；日志中登录链接已脱敏。未完成登录批准，待用户在主力机授权后验收跨网络连接。
