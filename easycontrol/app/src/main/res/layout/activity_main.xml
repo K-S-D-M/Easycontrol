@@ -71,9 +71,15 @@
             android:id="@+id/hot_mount_main"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/background_cron"
+            android:layout_marginStart="@dimen/spaceLg"
+            android:layout_marginEnd="@dimen/spaceLg"
+            android:layout_marginBottom="@dimen/spaceMd"
             android:orientation="vertical"
-            android:paddingStart="@dimen/spaceLg"
-            android:paddingEnd="@dimen/spaceLg"
+            android:paddingStart="@dimen/cardPaddingH"
+            android:paddingTop="@dimen/spaceMd"
+            android:paddingEnd="@dimen/cardPaddingH"
+            android:paddingBottom="@dimen/spaceMd"
             android:visibility="gone" />
 
         <ListView
