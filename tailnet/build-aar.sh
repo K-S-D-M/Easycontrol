@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 export GOFLAGS="${GOFLAGS:--mod=mod}"
 mkdir -p ../easycontrol/app/libs
 gomobile bind \
-  -target=android/arm64,android/arm \
+  -target=android/arm64 \
   -androidapi 26 \
   -javapkg=top.saymzx.easycontrol.tailnet \
   -o ../easycontrol/app/libs/tailnet.aar \
