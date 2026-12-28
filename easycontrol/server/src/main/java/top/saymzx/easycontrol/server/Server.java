@@ -41,12 +41,15 @@ public final class Server {
     private static final Object object = new Object();
 
     private static final int timeoutDelay = 1000 * 20;
+    // 等待客户端连接的看门狗时限：隧道中继延迟高且握手可能重试，
+    // 原 20 秒会在客户端连上音视频流之前误杀服务端，故放宽到 120 秒。
+    private static final int connectTimeoutDelay = 1000 * 120;
 
     public static void main(String... args) {
         try {
             Thread timeOutThread = new Thread(() -> {
                 try {
-                    Thread.sleep(timeoutDelay);
+                    Thread.sleep(connectTimeoutDelay);
                     release();
                 } catch (InterruptedException ignored) {
                 }

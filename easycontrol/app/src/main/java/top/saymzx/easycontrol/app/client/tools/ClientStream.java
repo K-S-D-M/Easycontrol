@@ -149,9 +149,22 @@ public class ClientStream {
     private void startServer(Device device) throws Exception {
         // 先清理可能残留的旧server进程，避免端口占用
         adb.runAdbCmd("pkill -f easycontrol_server 2>/dev/null; sleep 0.2");
-        if (BuildConfig.ENABLE_DEBUG_FEATURE || !adb.runAdbCmd("ls /data/local/tmp/easycontrol_*").contains(serverName)) {
+        // 服务端 jar 已存在且大小一致时跳过推送：隧道中继下重推约 650KB
+        // 耗时十余秒，是连接超时的主要来源；大小不一致（新版本）才重推。
+        long localSize;
+        try (android.content.res.AssetFileDescriptor afd =
+                     AppData.applicationContext.getResources().openRawResourceFd(R.raw.easycontrol_server)) {
+            localSize = afd == null ? -1 : afd.getLength();
+        } catch (Exception e) {
+            localSize = -1;
+        }
+        String remoteSize = adb.runAdbCmd("stat -c %s " + serverName + " 2>/dev/null").trim();
+        if (localSize <= 0 || !remoteSize.equals(String.valueOf(localSize))) {
             adb.runAdbCmd("rm /data/local/tmp/easycontrol_* ");
             adb.pushFile(AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server), serverName, null);
+            AppLog.i("stream", "服务端 jar 已推送：大小=" + localSize);
+        } else {
+            AppLog.i("stream", "服务端 jar 已存在且大小一致，跳过推送");
         }
         shell = adb.getShell();
         PublicTools.logToast("stream", "startServer isAudio=" + device.isAudio + " address=" + device.address + " serverPort=" + device.serverPort, false);
@@ -175,19 +188,24 @@ public class ClientStream {
         Thread.sleep(50);
         int reTry = 40;
         int reTryTime = timeoutDelay / reTry;
-        if (!device.isLinkDevice() && !(device.useTunnel && TunnelManager.isEnabled())) {
+        boolean useTunnel = device.useTunnel && TunnelManager.isEnabled() && !device.isLinkDevice();
+        if (!device.isLinkDevice()) {
             long startTime = System.currentTimeMillis();
             boolean mainConn = false;
-            InetSocketAddress inetSocketAddress = new InetSocketAddress(PublicTools.getIp(device.address), device.serverPort);
+            // 隧道模式音视频流也经隧道直连被控端入站转发端口，不再走 ADB 中转：
+            // ADB 多路复用在中继抖动时打开流耗时长，易撞服务端等待时限。
+            InetSocketAddress inetSocketAddress = useTunnel
+                    ? new InetSocketAddress("127.0.0.1", TunnelManager.forward(device.address, device.serverPort))
+                    : new InetSocketAddress(PublicTools.getIp(device.address), device.serverPort);
             for (int i = 0; i < reTry; i++) {
                 try {
                     if (!mainConn) {
                         mainSocket = new Socket();
-                        mainSocket.connect(inetSocketAddress, timeoutDelay / 2);
+                        mainSocket.connect(inetSocketAddress, useTunnel ? 10000 : timeoutDelay / 2);
                         mainConn = true;
                     }
                     videoSocket = new Socket();
-                    videoSocket.connect(inetSocketAddress, timeoutDelay / 2);
+                    videoSocket.connect(inetSocketAddress, useTunnel ? 10000 : timeoutDelay / 2);
                     mainOutputStream = mainSocket.getOutputStream();
                     mainDataInputStream = new DataInputStream(mainSocket.getInputStream());
                     videoDataInputStream = new DataInputStream(videoSocket.getInputStream());
@@ -201,8 +219,8 @@ public class ClientStream {
                     mainSocket = null;
                     videoSocket = null;
                     mainConn = false;
-                    // 如果超时，直接跳出循环
-                    if (System.currentTimeMillis() - startTime >= timeoutDelay / 2 - 1000)
+                    // 如果超时，直接跳出循环（隧道模式用满整个连接超时窗口）
+                    if (System.currentTimeMillis() - startTime >= (useTunnel ? timeoutDelay : timeoutDelay / 2) - 1000)
                         i = reTry;
                     else Thread.sleep(reTryTime);
                 }
