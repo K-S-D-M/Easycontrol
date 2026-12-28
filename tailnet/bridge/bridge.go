@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"regexp"
 	"runtime"
@@ -64,9 +65,9 @@ var (
 
 	// 阶段日志节流：相同行 60 秒内只回传一次（tsnet 登录提示约每
 	// 5 秒重复输出，不节流会刷满日志并挤掉真正的阶段信息）。
-	stageMu       sync.Mutex
-	lastStageMsg  string
-	lastStageAt   time.Time
+	stageMu         sync.Mutex
+	lastStageMsg    string
+	lastStageAt     time.Time
 	stageSuppressed int
 )
 
@@ -104,12 +105,49 @@ func setState(s string) {
 
 var authURLPattern = regexp.MustCompile(`https://login\.tailsc\S*`)
 var authKeyPattern = regexp.MustCompile(`tskey-[A-Za-z0-9\-]+`)
+var emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+var ipv4Pattern = regexp.MustCompile(`(?:[0-9]{1,3}\.){3}[0-9]{1,3}`)
+var ipv6Pattern = regexp.MustCompile(`(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}`)
 
-// sanitizeLog 脱敏：登录链接与 auth key 属于凭据，永不进入日志。
+// sanitizeLog 脱敏：登录链接、auth key、账号邮箱与公网 IP 永不进入
+// 日志；私网/回环/链路本地地址与 peer 短 ID 保留，保证诊断完整。
+// Java 侧 AppLog 有同一规则，此处先行脱敏构成双重防护。
 func sanitizeLog(msg string) string {
 	msg = authURLPattern.ReplaceAllString(msg, "[登录链接已脱敏]")
 	msg = authKeyPattern.ReplaceAllString(msg, "[auth key 已脱敏]")
+	msg = emailPattern.ReplaceAllString(msg, "[邮箱已脱敏]")
+	msg = ipv4Pattern.ReplaceAllStringFunc(msg, maskPublicIP)
+	msg = ipv6Pattern.ReplaceAllStringFunc(msg, func(candidate string) string {
+		if !strings.Contains(candidate, "::") {
+			return candidate
+		}
+		return maskPublicIP(candidate)
+	})
 	return msg
+}
+
+// maskPublicIP 公网地址替换为脱敏标记，其余原样保留。
+func maskPublicIP(candidate string) string {
+	addr, err := netip.ParseAddr(candidate)
+	if err != nil {
+		return candidate
+	}
+	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return candidate
+	}
+	if addr.Is4() {
+		b := addr.As4()
+		// 100.64.0.0/10 运营商级 NAT 段为组网私网地址，保留
+		if b[0] == 100 && b[1] >= 64 && b[1] <= 127 {
+			return candidate
+		}
+		// 198.18.0.0/15 基准测试段（本地代理虚拟地址）保留
+		if b[0] == 198 && (b[1] == 18 || b[1] == 19) {
+			return candidate
+		}
+	}
+	return "[公网IP已脱敏]"
 }
 
 func setLastError(err error) {

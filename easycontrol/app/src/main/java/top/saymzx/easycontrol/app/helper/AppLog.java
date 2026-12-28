@@ -1,6 +1,9 @@
 package top.saymzx.easycontrol.app.helper;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import java.io.File;
@@ -11,10 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -34,6 +39,7 @@ import java.util.regex.Pattern;
  * 改回应用专属目录，避免公共目录被其他应用读取。
  *
  * 卫生：登录链接与 auth key 属于凭据，写入前统一脱敏，永不落盘；
+ * 账号邮箱与公网 IP 端点同样脱敏，私网地址与 peer 短 ID 保留；
  * 相同条目 60 秒内节流，避免高频重复行刷屏。
  */
 public final class AppLog {
@@ -55,6 +61,13 @@ public final class AppLog {
             Pattern.compile("https://login\\.tailsc\\S*");
     private static final Pattern AUTH_KEY_PATTERN =
             Pattern.compile("tskey-[A-Za-z0-9\\-]+");
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}");
+    private static final Pattern IPV4_PATTERN =
+            Pattern.compile("(?<![0-9.])(?:[0-9]{1,3}\\.){3}[0-9]{1,3}(?![0-9.])");
+    // 带 :: 的 IPv6（含 [地址]:端口 形态）；ULA/链路本地/回环保留
+    private static final Pattern IPV6_PATTERN =
+            Pattern.compile("(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Fa-f:])");
 
     private AppLog() {
     }
@@ -78,6 +91,66 @@ public final class AppLog {
                 }
                 if (previous != null) previous.uncaughtException(thread, throwable);
             });
+        }
+        logPreviousExit();
+    }
+
+    private static volatile boolean exitInfoLogged = false;
+
+    /**
+     * 记录上一次进程退出原因（API 30+ 系统 ApplicationExitInfo）。
+     * 原生层崩溃（Go panic/SIGSEGV）与系统杀进程不会触发 Java
+     * 未捕获异常处理，只能靠系统记录区分；仅异常类原因落盘。
+     */
+    private static void logPreviousExit() {
+        if (exitInfoLogged || Build.VERSION.SDK_INT < 30 || appContext == null) return;
+        exitInfoLogged = true;
+        try {
+            ActivityManager am = (ActivityManager)
+                    appContext.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            List<ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(
+                    appContext.getPackageName(), 0, 1);
+            if (exits.isEmpty()) return;
+            ApplicationExitInfo info = exits.get(0);
+            int reason = info.getReason();
+            if (reason == ApplicationExitInfo.REASON_USER_REQUESTED
+                    || reason == ApplicationExitInfo.REASON_USER_STOPPED
+                    || reason == ApplicationExitInfo.REASON_EXIT_SELF
+                    || reason == ApplicationExitInfo.REASON_OTHER) return;
+            String time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                    .format(new Date(info.getTimestamp()));
+            i("app", "上次进程异常退出：时间=" + time + "，原因=" + exitReasonName(reason)
+                    + "（" + reason + "），状态码=" + info.getStatus()
+                    + "，重要性=" + info.getImportance()
+                    + (info.getDescription() != null
+                            ? "，说明=" + info.getDescription() : ""));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String exitReasonName(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_CRASH:
+                return "Java 崩溃";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE:
+                return "原生层崩溃";
+            case ApplicationExitInfo.REASON_ANR:
+                return "无响应";
+            case ApplicationExitInfo.REASON_LOW_MEMORY:
+                return "内存不足被杀";
+            case ApplicationExitInfo.REASON_SIGNALED:
+                return "收到终止信号";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
+                return "初始化失败";
+            case ApplicationExitInfo.REASON_PERMISSION_CHANGE:
+                return "权限变更";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
+                return "资源占用过高";
+            case ApplicationExitInfo.REASON_DEPENDENCY_DIED:
+                return "依赖进程死亡";
+            default:
+                return "其他";
         }
     }
 
@@ -118,12 +191,74 @@ public final class AppLog {
         executor.execute(() -> appendLine(line));
     }
 
-    /** 脱敏：登录链接与 auth key 永不进入日志文件与 logcat。 */
+    /**
+     * 脱敏：登录链接、auth key、账号邮箱与公网 IP 永不进入日志
+     * 文件与 logcat；私网/回环/链路本地地址与 peer 短 ID 保留，
+     * 保证连接诊断信息完整。
+     */
     public static String sanitize(String msg) {
         if (msg == null) return "";
         msg = LOGIN_URL_PATTERN.matcher(msg).replaceAll("[登录链接已脱敏]");
         msg = AUTH_KEY_PATTERN.matcher(msg).replaceAll("[auth key 已脱敏]");
+        msg = EMAIL_PATTERN.matcher(msg).replaceAll("[邮箱已脱敏]");
+        msg = maskPublicIpv4(msg);
+        msg = maskPublicIpv6(msg);
         return msg;
+    }
+
+    private static String maskPublicIpv4(String msg) {
+        Matcher m = IPV4_PATTERN.matcher(msg);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String ip = m.group();
+            m.appendReplacement(sb, Matcher.quoteReplacement(
+                    isNonPublicIpv4(ip) ? ip : "[公网IP已脱敏]"));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** 私网、CGNAT（组网私网段）、回环、链路本地、基准测试段保留。 */
+    private static boolean isNonPublicIpv4(String ip) {
+        String[] parts = ip.split("\\.");
+        int[] o = new int[4];
+        for (int i = 0; i < 4; i++) {
+            try {
+                o[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                return true;
+            }
+            if (o[i] > 255) return true;
+        }
+        if (o[0] == 10 || o[0] == 127 || o[0] == 0) return true;
+        if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return true;
+        if (o[0] == 192 && o[1] == 168) return true;
+        if (o[0] == 100 && o[1] >= 64 && o[1] <= 127) return true;
+        if (o[0] == 169 && o[1] == 254) return true;
+        if (o[0] == 198 && (o[1] == 18 || o[1] == 19)) return true;
+        if (o[0] >= 224) return true;
+        return false;
+    }
+
+    private static String maskPublicIpv6(String msg) {
+        Matcher m = IPV6_PATTERN.matcher(msg);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String ip = m.group();
+            if (!ip.contains("::")) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(ip));
+                continue;
+            }
+            String lower = ip.toLowerCase(Locale.US);
+            boolean keep = lower.startsWith("fd") || lower.startsWith("fc")
+                    || lower.startsWith("fe8") || lower.startsWith("fe9")
+                    || lower.startsWith("fea") || lower.startsWith("feb")
+                    || lower.equals("::1") || lower.equals("::");
+            m.appendReplacement(sb, Matcher.quoteReplacement(
+                    keep ? ip : "[公网IP已脱敏]"));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     // 相同条目节流：同一级别+标签+内容 60 秒内只落盘一次（如 tsnet
@@ -213,7 +348,9 @@ public final class AppLog {
                 }
             }
             if (all.length() == 0) return "";
-            String[] lines = all.toString().split("\n");
+            // 历史日志文件可能含脱敏规则补强前写入的邮箱与公网 IP，
+            // 读取展示与复制前再脱敏一次
+            String[] lines = sanitize(all.toString()).split("\n");
             int from = Math.max(0, lines.length - maxLines);
             StringBuilder sb = new StringBuilder();
             for (int i = from; i < lines.length; i++) {
